@@ -93,6 +93,7 @@ fun SettingsScreen(
     // —— 文件夹选择/移除（UI 状态，保留本地） ——
     var showFolderPicker by remember { mutableStateOf(false) }
     var pendingRemoveFolder by remember { mutableStateOf<String?>(null) }
+    var pendingClearFolders by remember { mutableStateOf(false) }
 
     // —— 配置值：从 ConfigRepository 的 DataStore 收集，随存储值自动更新 ——
     val themeMode by viewModel.themeMode.collectAsState()
@@ -343,14 +344,11 @@ fun SettingsScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Spacer(Modifier.weight(1f))
                         DefaultBtn(
-                            {
-                                repository.saveScanFolders(emptyList())
-                                folders = emptyList()
-                                status = "已清空文件夹列表"
-                            },
+                            { pendingClearFolders = true },
                             label = "清空",
                             color = Color.White,
                             bgColor = MaterialTheme.colorScheme.error,
+                            enabled = folders.isNotEmpty(),
                         )
                         DefaultBtn(
                             onClick = { showFolderPicker = true },
@@ -458,6 +456,21 @@ fun SettingsScreen(
                 pendingRemoveFolder = null
             },
             onDismiss = { pendingRemoveFolder = null },
+        )
+    }
+
+    if (pendingClearFolders) {
+        ConfirmDialog(
+            title = "清空文件夹列表？",
+            message = "将移除所有已添加的媒体目录，相关访问权限也会一并释放。不会删除硬盘上的文件。",
+            confirmLabel = "清空",
+            onConfirm = {
+                repository.saveScanFolders(emptyList())
+                folders = emptyList()
+                status = "已清空文件夹列表"
+                pendingClearFolders = false
+            },
+            onDismiss = { pendingClearFolders = false },
         )
     }
 

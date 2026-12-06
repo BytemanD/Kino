@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -32,6 +33,7 @@ import com.cinewall.app.model.MediaType
 import com.cinewall.app.repository.ConfigRepository
 import com.cinewall.app.repository.MediaRepository
 import com.cinewall.app.ui.components.BodyText
+import com.cinewall.app.ui.components.ConfirmDialog
 import com.cinewall.app.ui.components.EmptyLibraryState
 import com.cinewall.app.ui.components.ChipGroup
 import com.cinewall.app.ui.components.DefaultBtn
@@ -62,6 +64,7 @@ fun LibraryScreen(
         mutableIntStateOf(KINDS.indexOf(initialKind).coerceAtLeast(0))
     }
     var sort by remember { mutableIntStateOf(0) }
+    var pendingClearMedia by remember { mutableStateOf(false) }
 
     val allItems by repository.getAllMedia().collectAsState(initial = emptyList())
     val movieItems by repository.getMediaByType(MediaType.MOVIE).collectAsState(initial = emptyList())
@@ -110,7 +113,7 @@ fun LibraryScreen(
                     enabled = !viewModel.scraping.collectAsState().value,
                 )
                 DefaultBtn(
-                    { scope.launch { viewModel.clearMedia() } },
+                    { pendingClearMedia = true },
                     label = "清空媒体",
                     enabled = !viewModel.scanning.collectAsState().value && !viewModel.scraping.collectAsState().value,
                 )
@@ -153,6 +156,19 @@ fun LibraryScreen(
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             BottomBar(viewModel, items.size)
         }
+    }
+
+    if (pendingClearMedia) {
+        ConfirmDialog(
+            title = "清空媒体数据？",
+            message = "将清空已扫描的媒体和季信息，不会删除硬盘上的文件，也不会移除已添加的媒体文件夹。",
+            confirmLabel = "清空",
+            onConfirm = {
+                scope.launch { viewModel.clearMedia() }
+                pendingClearMedia = false
+            },
+            onDismiss = { pendingClearMedia = false },
+        )
     }
 }
 
