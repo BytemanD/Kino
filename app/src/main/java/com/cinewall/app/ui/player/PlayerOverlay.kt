@@ -90,6 +90,7 @@ import com.cinewall.app.ui.components.SelectableRow
 import com.cinewall.app.ui.components.SettingSwitchRow
 import com.cinewall.app.ui.components.TextSize
 import com.cinewall.app.ui.components.bindKeyEvents
+import com.cinewall.app.ui.components.setBackGround
 import com.cinewall.app.ui.components.tvTouchClick
 import com.cinewall.app.ui.theme.onColor
 import com.cinewall.app.ui.viewmodels.PlayerViewModel
@@ -585,8 +586,6 @@ fun ProcessBar(viewModel: PlayerViewModel) {
 /** 右侧滑出的配置面板，按「播放 / 画面声音 / 字幕音轨」三个 Tab 分类。 */
 @Composable
 fun SettingsMenu(
-    settings: PlaybackSettings,
-    onUpdateSettings: ((PlaybackSettings) -> PlaybackSettings) -> Unit,
     brightness: Float,
     volume: Float,
     onClose: () -> Unit,
@@ -631,7 +630,7 @@ fun SettingsMenu(
             Modifier
                 .fillMaxHeight()
                 .width(460.dp)
-                .background(Color.Black.copy(alpha = 0.8f)),
+                .background(Color(0xF21A1A1A)),
         ) {
             Box(
                 Modifier
@@ -648,12 +647,13 @@ fun SettingsMenu(
                     circle = false,
                 )
             }
-            HorizontalDivider()
+            HorizontalDivider(color = Color.White.copy(alpha = 0.28f))
             Column(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .padding(8.dp)
+                        .background(Color.Black.copy(alpha = 0.92f))
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
                         .weight(1f)
                         .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -705,17 +705,15 @@ fun SettingsMenu(
                         StepperRow("音量 ${(volume * 100).roundToInt()}%", onVolumeDelta)
                         SectionTitle("显示")
                         SettingSwitchRow(
-                            "",
+                            "系统时间",
                             viewModel.showCurrentTime.collectAsState().value,
                             { viewModel.toggleShowCurrentTime() },
-                            subtitle = "系统时间",
                             padding = 4.dp,
                         )
                         SettingSwitchRow(
-                            "",
+                            "视频进度",
                             viewModel.showProgressInfo.collectAsState().value,
                             { viewModel.toggleShowProgressInfo() },
-                            subtitle = "视频进度",
                             padding = 4.dp,
                         )
                     }
@@ -751,7 +749,7 @@ private fun SectionTitle(text: String) {
     Text(
         text,
         style = MaterialTheme.typography.titleMedium,
-        color = MaterialTheme.colorScheme.primary,
+        color = Color.White,
         modifier = Modifier.padding(top = 4.dp),
     )
 }
@@ -950,10 +948,7 @@ fun CenterToast(
             Box(Modifier.weight(1f))
             Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.Center) {
                 if (!viewModel.isPlaying.collectAsState().value) {
-                    Box(
-                        Modifier
-                            .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    Box(Modifier.setBackGround(bgColor = Color.Black.copy(alpha = 0.8f), padding = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -969,9 +964,7 @@ fun CenterToast(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 if (viewModel.toastMessage.collectAsState().value.isNotEmpty()) {
                     Box(
-                        Modifier
-                            .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        Modifier.setBackGround(bgColor = Color.Black.copy(alpha = 0.8f), padding = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(viewModel.toastMessage.collectAsState().value, color = Color.White)

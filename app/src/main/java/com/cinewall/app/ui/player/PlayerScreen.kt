@@ -402,7 +402,8 @@ private fun PlaybackContent(
         Log.i("KEY", "controls requestFocus 已调用")
     }
     val seekStep = viewModel.seekStep.collectAsState().value
-
+    var lastBackPressAt by remember { mutableStateOf(0L) }
+    val showControl = viewModel.showControl.collectAsState()
     Box(
         modifier =
             Modifier
@@ -426,16 +427,20 @@ private fun PlaybackContent(
                         return@onKeyEvent false
                     }
                     if (keyCode == KeyEvent.KEYCODE_BACK) {
-                        if (viewModel.showControl.value) {
-                            Log.i("PlaybackContent", "call closeControl")
-                            viewModel.closeControl()
+                        if (!viewModel.exitPlayer.value) {
+                            lastBackPressAt = 0L
+                            viewModel.setExitPlayer(true)
                             return@onKeyEvent true
                         }
-                        if (viewModel.showPanel.value) {
-                            Log.i("PlaybackContent", "call closePanel")
-                            viewModel.closePanel()
-                            return@onKeyEvent true
+                        val now = System.currentTimeMillis()
+                        if (now - lastBackPressAt < 2000L) {
+                            return@onKeyEvent false
                         }
+                        lastBackPressAt = now
+                        android.widget.Toast
+                            .makeText(context, "再按一次退出播放", android.widget.Toast.LENGTH_SHORT)
+                            .show()
+                        return@onKeyEvent true
                     }
                     if (keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) {
                         controller.playPause()
@@ -486,21 +491,15 @@ private fun PlaybackContent(
             exit = slideOutHorizontally(targetOffsetX = { fullWidth -> fullWidth }),
         ) {
             SettingsMenu(
-                settings = currentSettings,
-                onUpdateSettings = onUpdateSettings,
                 brightness = if (brightness < 0f) 0.5f else brightness,
                 volume = volume,
-                onClose = { panelOpen = false },
+                onClose = { viewModel.closePanel() },
                 onInteract = { notePanelInteraction() },
                 onSeekStep = { seconds ->
                     notePanelInteraction()
                     onUpdateSettings { it.copy(seekStepSeconds = seconds) }
                     toast = "快进步长 ${seconds}s"
                 },
-//                onScaleMode = {
-//                    notePanelInteraction()
-//                    setScale(it)
-//                },
                 onBrightnessDelta = {
                     notePanelInteraction()
                     changeBrightness(it)

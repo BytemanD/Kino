@@ -75,19 +75,24 @@ class PlayerViewModel(
     fun closePanel() {
         _showPanel.value = false
         rootFocus.value.requestFocus()
+        setExitPlayer(false)
     }
 
     fun openControl() {
         _showControl.value = true
     }
 
+    private val _exitPlayer = MutableStateFlow(false)
+    val exitPlayer = _exitPlayer.asStateFlow()
+
+    fun setExitPlayer(v: Boolean) {
+        _exitPlayer.value = v
+
+    }
     fun closeControl() {
         _showControl.value = false
         rootFocus.value.requestFocus()
-    }
-
-    fun showControlOrPanel(): Boolean {
-        return showPanel.value || showControl.value
+        setExitPlayer(false)
     }
 
     fun togglePanel() {

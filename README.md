@@ -92,6 +92,5 @@ cd CineWall2
 
 ## 注意
 
-- TMDb 刮削需自行申请 [TMDb API Key](https://www.themoviedb.org/settings/api) 并填入设置页。
+- TMDb 刮削需自行申请 [TMDb API Key](https://www.themoviedb.org/settings/api) 并填入application.yml。
 - Android 10+ 对共享存储访问受限，部分目录可能无法直接转为文件路径，此时会退回到 `MediaStore` 查询。
-- 本版本为框架实现，播放控件、详情页可按需进一步丰富。
