@@ -410,7 +410,10 @@ fun BottomControls(
             .bindKeyEvents(
                 mapOf(
                     KeyEvent.KEYCODE_BACK to { viewModel.closeControl() },
-                    KeyEvent.KEYCODE_DPAD_DOWN to { viewModel.closeControl() },
+                    KeyEvent.KEYCODE_DPAD_DOWN to {
+                        viewModel.closeControl()
+
+                    },
                     KeyEvent.KEYCODE_DPAD_UP to { },
                 ),
             ),

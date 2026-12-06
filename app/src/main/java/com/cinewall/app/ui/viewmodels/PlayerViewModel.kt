@@ -67,6 +67,13 @@ class PlayerViewModel(
     val showPanel = _showPanel.asStateFlow()
     val showControl = _showControl.asStateFlow()
 
+    private val _controlInteractionTick = MutableStateFlow(0)
+    val controlInteractionTick = _controlInteractionTick.asStateFlow()
+
+    fun noteControlInteraction() {
+        _controlInteractionTick.value++
+    }
+
     fun openPanel() {
         refreshTracks()
         _showPanel.value = true
@@ -76,23 +83,26 @@ class PlayerViewModel(
         _showPanel.value = false
         rootFocus.value.requestFocus()
         setExitPlayer(false)
+        setCloseControlJustNow(false)
     }
 
     fun openControl() {
         _showControl.value = true
+        noteControlInteraction()
     }
 
     private val _exitPlayer = MutableStateFlow(false)
     val exitPlayer = _exitPlayer.asStateFlow()
-
-    fun setExitPlayer(v: Boolean) {
-        _exitPlayer.value = v
-
-    }
-    fun closeControl() {
+    private val _closeControlJustNow = MutableStateFlow(false)
+    val closeControlJustNow = _closeControlJustNow.asStateFlow()
+    fun setExitPlayer(v: Boolean) { _exitPlayer.value = v }
+    fun setCloseControlJustNow(v: Boolean) { _closeControlJustNow.value = v }
+    fun closeControl(closeJustNow: Boolean = true) {
         _showControl.value = false
+        controlFocus.value.freeFocus()
         rootFocus.value.requestFocus()
         setExitPlayer(false)
+        setCloseControlJustNow(closeJustNow)
     }
 
     fun togglePanel() {
@@ -147,6 +157,7 @@ class PlayerViewModel(
     }
 
     fun playPreviousEpisode() {
+        noteControlInteraction()
         val id = previousEpisodeId
         if (id == null) {
             _toastMessage.value = "没有上一集了"
@@ -156,6 +167,7 @@ class PlayerViewModel(
     }
 
     fun playNextEpisode() {
+        noteControlInteraction()
         val id = nextEpisodeId
         if (id == null) {
             _toastMessage.value = "没有下一集了"
@@ -181,6 +193,8 @@ class PlayerViewModel(
 
     fun closeEpisodePicker() {
         _episodePickerVisible.value = false
+        controlFocus.value.requestFocus()
+        setExitPlayer(false)
     }
 
     private fun buildEpisodeOptions(currentId: String): List<EpisodeOption> =
@@ -284,6 +298,7 @@ class PlayerViewModel(
     }
 
     fun togglePause() {
+        noteControlInteraction()
         controller.playPause()
     }
     fun handleDoubleTap(fraction: Float) {
@@ -392,6 +407,7 @@ class PlayerViewModel(
         if (deltaMs == 0L) {
             return
         }
+        noteControlInteraction()
         val currentPosition = controller.player.currentPosition
         controller.player.seekTo(currentPosition + deltaMs)
 

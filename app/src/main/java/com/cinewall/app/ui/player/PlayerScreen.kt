@@ -61,6 +61,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 import androidx.media3.common.MediaItem as ExoMediaItem
 
 @Composable
@@ -197,8 +198,8 @@ private fun PlaybackContent(
 //        rootFocus.requestFocus()
 //        Log.i("KEY", "************ requestFocus 已调用")
 //    }
-    val context = LocalContext.current
     val controller = viewModel.controller
+    val context = LocalContext.current
 
     val currentSettings by rememberUpdatedState(settings)
     val currentSaveProgress by rememberUpdatedState(onSaveProgress)
@@ -317,17 +318,21 @@ private fun PlaybackContent(
         }
     }
 
-    LaunchedEffect(controlsVisible, panelOpen) {
-        if (controlsVisible && !panelOpen) {
-            delay(4000)
-            controlsVisible = false
-        }
+    val controlInteractionTick by viewModel.controlInteractionTick.collectAsState()
+    val showPanel = viewModel.showPanel.collectAsState().value
+    val showControl = viewModel.showControl.collectAsState().value
+    // 控制条（console）无操作自动关闭；有交互时 controlInteractionTick 变化会重置计时。
+    LaunchedEffect(showControl, controlInteractionTick, episodePickerVisible, showPanel) {
+        if (!showControl || episodePickerVisible || showPanel) return@LaunchedEffect
+        delay(4_000.milliseconds)
+//       自动封闭的,设置为false, 避免需要按在两次方向键才打开
+        viewModel.closeControl(closeJustNow = false)
     }
 
     // 面板打开后，10 秒内没有任何操作则自动关闭；任何面板交互都会重置计时。
     LaunchedEffect(panelOpen, panelInteractionTick) {
         if (!panelOpen) return@LaunchedEffect
-        delay(10_000)
+        delay(10_000.milliseconds)
         panelOpen = false
     }
 
@@ -403,7 +408,6 @@ private fun PlaybackContent(
     }
     val seekStep = viewModel.seekStep.collectAsState().value
     var lastBackPressAt by remember { mutableStateOf(0L) }
-    val showControl = viewModel.showControl.collectAsState()
     Box(
         modifier =
             Modifier
@@ -417,6 +421,10 @@ private fun PlaybackContent(
                         "PlaybackContent",
                         "KeyUp: ${event.type} key=$keyCode KeyEvent.KEYCODE_BACK=${KeyEvent.KEYCODE_BACK}",
                     )
+                    // 控制条显示时，任意按键都视为交互，重置自动关闭计时。
+                    if (viewModel.showControl.value) {
+                        viewModel.noteControlInteraction()
+                    }
                     // 剧集选择弹层打开时，把方向键交给弹层自己做焦点移动。
                     if (episodePickerVisible) {
                         if (keyCode == KeyEvent.KEYCODE_BACK) {
@@ -427,6 +435,15 @@ private fun PlaybackContent(
                         return@onKeyEvent false
                     }
                     if (keyCode == KeyEvent.KEYCODE_BACK) {
+//                        control, panel 可能失去焦点, 在这里在此处理关闭
+                        if (viewModel.showControl.value) {
+                            viewModel.closeControl()
+                            return@onKeyEvent true
+                        }
+                        if (viewModel.showPanel.value) {
+                            viewModel.closePanel()
+                            return@onKeyEvent true
+                        }
                         if (!viewModel.exitPlayer.value) {
                             lastBackPressAt = 0L
                             viewModel.setExitPlayer(true)
@@ -459,7 +476,11 @@ private fun PlaybackContent(
                         if (viewModel.showPanel.value) {
                             return@onKeyEvent false
                         }
-                        viewModel.toggleControl()
+//    如果关闭control 刚刚已经关闭, 这里不需要执行, 避免又打开一次
+                        if (!viewModel.closeControlJustNow.value) {
+                            viewModel.toggleControl()
+                        }
+                        viewModel.setCloseControlJustNow(false)
                         return@onKeyEvent true
                     }
 //                快进
