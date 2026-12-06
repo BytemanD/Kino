@@ -593,7 +593,6 @@ fun SettingsMenu(
     volume: Float,
     onClose: () -> Unit,
     onInteract: () -> Unit,
-    onSeekStep: (Int) -> Unit,
     onBrightnessDelta: (Float) -> Unit,
     onVolumeDelta: (Float) -> Unit,
     viewModel: PlayerViewModel,
@@ -655,7 +654,7 @@ fun SettingsMenu(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.92f))
+                        .background(Color.Black.copy(alpha = 0.2f))
                         .padding(horizontal = 16.dp, vertical = 14.dp)
                         .weight(1f)
                         .verticalScroll(rememberScrollState()),
@@ -686,7 +685,7 @@ fun SettingsMenu(
 
                         SectionTitle("双击快进 / 快退步长")
                         ChoiceGrid(
-                            viewModel.seekSteps.map { "${it}s" to { onSeekStep(it) } },
+                            viewModel.seekSteps.map { "${it}s" to { } },
                             selectedIndex =
                                 viewModel.seekSteps.indexOf(
                                     viewModel.seekStep.collectAsState().value,

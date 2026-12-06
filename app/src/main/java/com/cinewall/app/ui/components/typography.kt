@@ -48,12 +48,14 @@ fun Content(
 @Composable
 fun TitleText(
     content: String,
+    modifier: Modifier = Modifier,
     maxLines: Int = 1,
     size: TextSize = TextSize.Medium,
     color: Color? = null,
 ) {
     Content(
         content,
+        modifier = modifier,
         style =
             when (size) {
                 TextSize.Large -> MaterialTheme.typography.titleLarge

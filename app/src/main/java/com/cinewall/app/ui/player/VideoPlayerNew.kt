@@ -1,6 +1,7 @@
 package com.cinewall.app.ui.player
 
 import android.view.View
+import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.SubtitleView
 import androidx.media3.ui.compose.material3.Player
 import com.cinewall.app.ui.components.IconBtn
@@ -56,15 +58,13 @@ fun VideoPlayerNew(
             ) {
                 Column(horizontalAlignment = Alignment.Start) {
                     TitleText(
-                        viewModel.currentMedia.collectAsState().value.displayTitle,
+                        viewModel.mediaTitle.collectAsState().value,
                         size = TextSize.Large,
                         color = Color.White,
                     )
-                    if (viewModel.episodes.isNotEmpty() &&
-                        viewModel.currentMedia.collectAsState().value.fileName.isNotBlank()
-                    ) {
+                    if (viewModel.currentMedia.collectAsState().value?.fileName!!.isNotBlank()) {
                         LabelText(
-                            viewModel.currentMedia.collectAsState().value.fileName,
+                            viewModel.currentMedia.collectAsState().value?.fileName ?: "",
                             color = Color.White,
                         )
                     }
@@ -81,6 +81,7 @@ fun VideoPlayerNew(
 }
 
 /** media3 的默认字幕样式带黑底；这里用 SubtitleView + 透明背景样式接管字幕渲染。 */
+@OptIn(UnstableApi::class)
 @Composable
 private fun SubtitleOverlay(
     controller: PlayerController,

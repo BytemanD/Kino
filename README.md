@@ -2,6 +2,10 @@
 
 安卓电视优先本地视频播放器（TV-first Android Video Player）。
 
+![kino-1024-black.png](docs/logo/png/kino-1024-black.png)
+
+## 预览
+
 ![预览](docs/preview1.png)
 
 - **Kotlin + Compose for TV** 界面，遥控器/手柄导航优先

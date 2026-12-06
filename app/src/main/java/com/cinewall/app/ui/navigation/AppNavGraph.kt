@@ -157,6 +157,7 @@ fun CineWallNavHost(
                     route = Routes.PLAYER,
                     arguments = listOf(navArgument("mediaId") { type = NavType.StringType }),
                 ) { entry ->
+
                     CineWallTheme(configViewModel, darkMode = true) {
                         PlayerScreen(
                             mediaId = entry.arguments?.getString("mediaId").orEmpty(),
