@@ -201,7 +201,6 @@ private fun PlaybackContent(
     val controller = viewModel.controller
 
     val currentSettings by rememberUpdatedState(settings)
-    val currentUpdate by rememberUpdatedState(onUpdateSettings)
     val currentSaveProgress by rememberUpdatedState(onSaveProgress)
 
     var controlsVisible by remember { mutableStateOf(true) }
@@ -397,30 +396,12 @@ private fun PlaybackContent(
         seekHud = ""
     }
 
-    fun handleDoubleTap(fraction: Float) {
-        val step = currentSettings.seekStepSeconds * 1000L
-        when {
-            fraction < 0.35f -> {
-                controller.seekBy(-step)
-                toast = "« ${currentSettings.seekStepSeconds}s"
-            }
-            fraction > 0.65f -> {
-                controller.seekBy(step)
-                toast = "${currentSettings.seekStepSeconds}s »"
-            }
-            else -> {
-                controller.playPause()
-                toast = if (controller.isPlaying) "▶ 播放" else "❚❚ 暂停"
-            }
-        }
-        controlsVisible = true
-    }
-
     LaunchedEffect(Unit) {
         Log.i("APP", "controls visible")
         viewModel.rootFocus.value.requestFocus()
         Log.i("KEY", "controls requestFocus 已调用")
     }
+    val seekStep = viewModel.seekStep.collectAsState().value
 
     Box(
         modifier =
@@ -481,7 +462,7 @@ private fun PlaybackContent(
                         if (viewModel.showPanel.value || viewModel.showControl.value) {
                             return@onKeyEvent false
                         }
-                        controller.seekBy(currentSettings.seekStepSeconds * 1000L)
+                        viewModel.seek(seekStep * 1000L)
                         return@onKeyEvent true
                     }
 //                快退
@@ -489,7 +470,7 @@ private fun PlaybackContent(
                         if (viewModel.showPanel.value || viewModel.showControl.value) {
                             return@onKeyEvent false
                         }
-                        controller.seekBy(-currentSettings.seekStepSeconds * 1000L)
+                        controller.seekBy(-seekStep * 1000L)
                         return@onKeyEvent true
                     }
                     return@onKeyEvent false
@@ -538,7 +519,7 @@ private fun PlaybackContent(
             viewModel = viewModel,
             seekRangeMs = duration,
             onTap = { viewModel.toggleControl() },
-            onDoubleTap = { viewModel.togglePause() },
+            onDoubleTap = {v -> viewModel.handleDoubleTap(v) },
             onLongPressStart = { viewModel.setTempSpeed() },
             onLongPressEnd = { viewModel.unsetTempSpeed() },
             onBrightnessDelta = { changeBrightness(it) },

@@ -281,7 +281,19 @@ class PlayerViewModel(
     fun togglePause() {
         controller.playPause()
     }
-
+    fun handleDoubleTap(fraction: Float) {
+        when {
+            fraction < 0.35f -> {
+                seek(-seekStep.value * 1000L)
+            }
+            fraction > 0.65f -> {
+                seek(seekStep.value * 1000L)
+            }
+            else -> {
+                controller.playPause()
+            }
+        }
+    }
     private val _textTracks = MutableStateFlow<List<TrackOption>>(emptyList())
     val textTracks = _textTracks.asStateFlow()
 
@@ -372,8 +384,17 @@ class PlayerViewModel(
         )
 
     fun seek(deltaMs: Long) {
+        if (deltaMs == 0L) {
+            return
+        }
         val currentPosition = controller.player.currentPosition
         controller.player.seekTo(currentPosition + deltaMs)
+
+        if (deltaMs < 0) {
+            _toastMessage.value = "« ${seekStep.value}s"
+        } else {
+            _toastMessage.value = "${seekStep.value}s »"
+        }
     }
 
     fun setSeekStep(step: Int) {

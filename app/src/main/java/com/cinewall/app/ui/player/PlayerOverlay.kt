@@ -948,7 +948,7 @@ fun CenterToast(
                 }
             }
             Box(Modifier.weight(1f))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.Center) {
                 if (!viewModel.isPlaying.collectAsState().value) {
                     Box(
                         Modifier
@@ -965,6 +965,7 @@ fun CenterToast(
                     }
                 }
             }
+            Box(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
                 if (viewModel.toastMessage.collectAsState().value.isNotEmpty()) {
                     Box(
