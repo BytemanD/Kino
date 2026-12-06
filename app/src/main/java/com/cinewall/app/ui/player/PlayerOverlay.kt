@@ -188,7 +188,7 @@ fun PlayerGestures(
 
     // 手势层只覆盖中间视频区域，顶部标题和底部控制条完全不被遮挡，
     // 这样按钮、进度条既能触摸也能用遥控器聚焦。
-    val enabled = !viewModel.showPanel.collectAsState().value && !viewModel.showControl.collectAsState().value
+    val enabled = !viewModel.showPanel.collectAsState().value
 
     Log.i("PlayerGestures", "enabled: $enabled")
     if (!enabled) {
@@ -200,7 +200,6 @@ fun PlayerGestures(
             .fillMaxSize()
             .padding(top = 120.dp, bottom = 240.dp)
             .pointerInput(enabled) {
-                if (!enabled) return@pointerInput
                 val slop = viewConfiguration.touchSlop
                 var lastTapTime = 0L
                 var lastTapPos = Offset.Zero

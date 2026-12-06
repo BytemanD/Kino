@@ -97,14 +97,19 @@ fun TvTopNavigationBar(navController: NavController) {
                 if (item.route == Routes.SETTINGS) {
                     Spacer(Modifier.weight(1f))
                 }
+                fun navigate() {
+                    if (currentRoute != item.route) { navController.navigate(item.route) {
+                        popUpTo(navController.graph.startDestinationId) {
+                            saveState = true
+                        }
+                        launchSingleTop = true
+                        restoreState = true
+                    } }
+                }
                 FilterChip(
                     selected = currentRoute == item.route,
-                    onClick = {
-                        if (currentRoute != item.route) { navController.navigate(item.route) }
-                    },
-                    modifier = Modifier.tvTouchClick {
-                        if (currentRoute != item.route) { navController.navigate(item.route) }
-                    },
+                    onClick = { navigate() },
+                    modifier = Modifier.tvTouchClick { navigate() },
                     colors =
                         FilterChipDefaults.colors(
 //                        containerColor = primary.copy(alpha = 0.7f),
