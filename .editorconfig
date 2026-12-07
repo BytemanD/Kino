@@ -3,3 +3,5 @@ root = true
 [*.{kt,kts}]
 # 开启 Ktlint 对 Jetpack Compose 的规则支持
 ktlint_compose = true
+# Compose 组件按惯例使用 PascalCase，不套用普通函数的小驼峰规则
+ktlint_function_naming_ignore_when_annotated_with = Composable

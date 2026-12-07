@@ -1,3 +1,6 @@
+@file:Suppress("DEPRECATION")
+
+import com.android.build.gradle.api.ApkVariantOutput
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -8,6 +11,11 @@ plugins {
     id("org.jlleitschuh.gradle.ktlint") version "12.3.0"
 }
 
+// 应用名 / 版本号：用于 APK 文件名，例如 kino-1.0.3-4.apk
+val apkBaseName = "kino"
+val appVersionName = "1.0.3"
+val appVersionCode = 4
+
 android {
     namespace = "com.cinewall.app"
     compileSdk = 37
@@ -16,8 +24,8 @@ android {
         applicationId = "com.cinewall.app"
         minSdk = 24
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = appVersionCode
+        versionName = appVersionName
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -53,12 +61,18 @@ android {
             res.srcDirs("src/main/res")
         }
     }
+
+    // 输出 APK 统一命名为 应用名-版本名-版本号.apk
+    applicationVariants.all {
+        outputs.all {
+            (this as ApkVariantOutput).outputFileName =
+                "$apkBaseName-$appVersionName-$appVersionCode.apk"
+        }
+    }
 }
 kotlin {
     compilerOptions {
         jvmTarget = JvmTarget.JVM_1_8
-        freeCompilerArgs.add("-opt-in=androidx.media3.common.util.UnstableApi")
-        freeCompilerArgs.addAll(listOf("-Xcontext-receivers", "-Xinline-classes"))
     }
 }
 dependencies {

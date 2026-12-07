@@ -495,7 +495,8 @@ fun ProcessBar(viewModel: PlayerViewModel) {
     val progressState =
         rememberProgressStateWithTickInterval(
             player = viewModel.controller.player,
-            tickIntervalMs = 500L, // 每 500ms 更新一次进度
+            // 每 500ms 更新一次进度
+            tickIntervalMs = 500L,
         )
     val duration = progressState.durationMs
     val position = progressState.currentPositionMs
@@ -539,6 +540,7 @@ fun ProcessBar(viewModel: PlayerViewModel) {
                     if (duration <= 0) return@pointerInput
                     val inset = 7.dp.toPx()
                     val usable = (size.width - inset * 2).coerceAtLeast(1f)
+
                     fun fractionAt(x: Float) = ((x - inset) / usable).coerceIn(0f, 1f)
                     detectDragGestures(
                         onDragStart = { offset ->
@@ -1029,7 +1031,8 @@ fun CenterToast(
     val progressState =
         rememberProgressStateWithTickInterval(
             player = viewModel.controller.player,
-            tickIntervalMs = 500L, // 每 500ms 更新一次进度
+            // 每 500ms 更新一次进度
+            tickIntervalMs = 500L,
         )
     val duration = progressState.durationMs
     val position = progressState.currentPositionMs

@@ -44,10 +44,12 @@ fun ChipGroup(
             Spacer(Modifier.width(2.dp))
         }
         items.forEachIndexed { index, label ->
+            // 2. 绑定选中状态
             FilterChip(
-                selected = selected == index, // 2. 绑定选中状态
+                selected = selected == index,
                 onClick = {
-                    selected = index // 3. 点击时切换状态
+                    // 3. 点击时切换状态
+                    selected = index
                     onChanged(selected)
                 },
                 modifier =

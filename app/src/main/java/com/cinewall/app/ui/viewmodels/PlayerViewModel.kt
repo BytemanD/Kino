@@ -183,10 +183,10 @@ class PlayerViewModel(
     val episodePickerVisible = _episodePickerVisible.asStateFlow()
 
     /** 当前要播放的媒体 id；换集 = 改这个值，由 init 里的收集器驱动加载与播放 */
-    private val _mediaId = MutableStateFlow(initialMediaId)
+    private val mediaIdFlow = MutableStateFlow(initialMediaId)
 
     private val currentEpisodeIndex: Int
-        get() = episodes.value.indexOfFirst { it.id == _mediaId.value }
+        get() = episodes.value.indexOfFirst { it.id == mediaIdFlow.value }
 
     val previousEpisodeId: String?
         get() = currentEpisodeIndex.takeIf { it > 0 }?.let { episodes.value[it - 1].id }
@@ -195,12 +195,12 @@ class PlayerViewModel(
         get() = currentEpisodeIndex.takeIf { it >= 0 }?.let { episodes.value.getOrNull(it + 1)?.id }
 
     fun switchToEpisode(id: String) {
-        if (id == _mediaId.value) {
+        if (id == mediaIdFlow.value) {
             _episodePickerVisible.value = false
             return
         }
         if (episodes.value.none { it.id == id }) return
-        _mediaId.value = id
+        mediaIdFlow.value = id
         _episodePickerVisible.value = false
     }
 
@@ -315,9 +315,9 @@ class PlayerViewModel(
     val playerSpeeds = ConfigLoader.CONF.player.speeds
     val playerLongPressSpeeds = ConfigLoader.CONF.player.longPressSpeeds
     private val _playerSpeed = MutableStateFlow(ConfigLoader.CONF.player.playSpeed)
-    private val _longPressSpeed = MutableStateFlow(rep.playbackLongPressSpeed.default)
+    private val _playerLongPressSpeed = MutableStateFlow(rep.playbackLongPressSpeed.default)
     val playerSpeed = _playerSpeed.asStateFlow()
-    val playerLongPressSpeed = _longPressSpeed.asStateFlow()
+    val playerLongPressSpeed = _playerLongPressSpeed.asStateFlow()
     private val _playerScale = MutableStateFlow(ScaleMode.FIT)
     val playerScale = _playerScale.asStateFlow()
     private var playbackPrefsLoaded = false
@@ -332,11 +332,11 @@ class PlayerViewModel(
         if (playbackPrefsLoaded) return
         playbackPrefsLoaded = true
         _playerSpeed.value = rep.playbackSpeed.get().first()
-        _longPressSpeed.value = rep.playbackLongPressSpeed.get().first()
+        _playerLongPressSpeed.value = rep.playbackLongPressSpeed.get().first()
         _playerScale.value = ScaleMode.from(rep.playbackScaleMode.get().first())
         Log.i(
             "PlayerViewModel",
-            "load playback prefs: speed=${_playerSpeed.value}, longPress=${_longPressSpeed.value}, scale=${_playerScale.value}",
+            "load playback prefs: speed=${_playerSpeed.value}, longPress=${_playerLongPressSpeed.value}, scale=${_playerScale.value}",
         )
     }
 
@@ -449,7 +449,7 @@ class PlayerViewModel(
     }
 
     fun setLongPressSpeed(speed: Float) {
-        _longPressSpeed.value = speed
+        _playerLongPressSpeed.value = speed
         showToast("长按播放速度: ${speed}x")
         viewModelScope.launch { rep.playbackLongPressSpeed.set(speed) }
     }
@@ -906,7 +906,7 @@ class PlayerViewModel(
         // 当前集变化（首次进入 / 手动换集 / 自动连播）→ 拉取条目并开始播放。
         // 只依赖 mediaId：刮削或扫描带来的数据刷新不会触发重播。
         viewModelScope.launch {
-            _mediaId.collect { id ->
+            mediaIdFlow.collect { id ->
                 val media = mediaRepository.getItemById(id)
                 _currentMedia.value = media
                 _loaded.value = true

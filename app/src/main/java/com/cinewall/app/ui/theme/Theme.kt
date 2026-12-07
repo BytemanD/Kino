@@ -39,8 +39,8 @@ fun CineWallTheme(
             ThemeMode.DARK -> true
             ThemeMode.SYSTEM -> isSystemInDarkTheme()
         }
-    val palette = ThemePalette.fromId(configViewModel.themePalette.collectAsState().value)
-    val textSizeAlias = configViewModel.textSize.value
+    val palette = ThemePalette.fromId(themePalette)
+    val textSizeAlias by configViewModel.textSize.collectAsStateWithLifecycle()
     val textSize = ConfigLoader.CONF.ui.textSizes[textSizeAlias] ?: 1.0f
     CompositionLocalProvider(LocalThemePalette provides palette) {
         MaterialTheme(

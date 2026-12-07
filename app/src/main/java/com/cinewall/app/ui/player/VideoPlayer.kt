@@ -29,6 +29,7 @@ import com.cinewall.app.ui.viewmodels.PlayerViewModel
 import com.cinewall.app.ui.viewmodels.ScaleMode
 
 /** 只负责把 ExoPlayer 的播放画面挂到 Compose 树上，控制逻辑全部在 PlayerViewModel / PlayerController。 */
+@OptIn(UnstableApi::class)
 @Composable
 fun VideoPlayer(
     viewModel: PlayerViewModel,

@@ -88,7 +88,10 @@ fun PlayerScreen(
         val previousLightStatusBars = controller?.isAppearanceLightStatusBars
         val previousLightNavigationBars = controller?.isAppearanceLightNavigationBars
         val previousBarsBehavior = controller?.systemBarsBehavior
+        @Suppress("DEPRECATION")
         val previousStatusBarColor = window?.statusBarColor
+
+        @Suppress("DEPRECATION")
         val previousNavigationBarColor = window?.navigationBarColor
 
         @Suppress("DEPRECATION")

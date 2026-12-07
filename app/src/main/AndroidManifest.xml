@@ -10,6 +10,9 @@
     <uses-feature
         android:name="android.hardware.type.television"
         android:required="false" />
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="false" />
     <uses-feature android:name="android.hardware.display" android:required="true" />
 
     <!-- 刮削需要访问 TMDb / 豆瓣接口 -->

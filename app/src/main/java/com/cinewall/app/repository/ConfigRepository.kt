@@ -5,7 +5,10 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.preferencesDataStore
 import com.cinewall.app.config.ConfigLoader
-import com.cinewall.app.model.*
+import com.cinewall.app.model.boolPrefsOption
+import com.cinewall.app.model.floatPrefsOption
+import com.cinewall.app.model.intPrefsOption
+import com.cinewall.app.model.stringPrefsOption
 
 val Context.settingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "settings")
 

@@ -56,7 +56,7 @@ class LocalMediaRepository(private val context: Context) : MediaRepository {
     private var doubanScraper: DoubanScraper? = null
 
     /** 播放进度变化通知；首页“最近播放”靠它刷新。 */
-    private val _playbackChanges = MutableStateFlow(0L)
+    private val playbackChangesFlow = MutableStateFlow(0L)
 
     private companion object {
         /** 距离结尾 5 秒内算作已看完 */
@@ -133,10 +133,10 @@ class LocalMediaRepository(private val context: Context) : MediaRepository {
             .putLong("${KEY_PLAYBACK_LAST_PLAYED}_$mediaId", System.currentTimeMillis())
             .putBoolean("${KEY_PLAYBACK_COMPLETED}_$mediaId", completed)
             .apply()
-        _playbackChanges.value = _playbackChanges.value + 1L
+        playbackChangesFlow.value = playbackChangesFlow.value + 1L
     }
 
-    override fun observePlaybackChanges(): Flow<Long> = _playbackChanges.asStateFlow()
+    override fun observePlaybackChanges(): Flow<Long> = playbackChangesFlow.asStateFlow()
 
     /** TMDb 优先，找不到 / 失败时自动用豆瓣，两者都没配置则用本地信息 */
     private suspend fun currentScraper(): MetadataScraper {
