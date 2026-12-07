@@ -2,6 +2,7 @@ package com.cinewall.app.ui.components
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -54,19 +55,21 @@ fun CineWallLogo(
     markColor: Color? = null,
     markBgColor: Color? = null,
     textColor: Color? = null,
+    showWord: Boolean = true
 ) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         CineWallMark(size = markSize, color = markColor, bgColor = markBgColor)
-        Spacer(Modifier.width((markSize.value * 0.3f).dp))
-        Text(
-            text = "Kino",
-            style =
-                TextStyle(
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 3.sp,
-                    fontSize = fontSize.sp,
-                ),
-            color = textColor ?: MaterialTheme.colorScheme.onSurface,
-        )
+        if (showWord)
+            Text(
+                text = "Kino",
+                style =
+                    TextStyle(
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 3.sp,
+                        fontSize = fontSize.sp,
+                    ),
+                color = textColor ?: MaterialTheme.colorScheme.onSurface,
+            )
     }
 }

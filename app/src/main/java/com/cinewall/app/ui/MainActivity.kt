@@ -1,6 +1,7 @@
 package com.cinewall.app.ui
 
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -32,6 +33,7 @@ import com.cinewall.app.ui.theme.getSizedTypography
 import com.cinewall.app.ui.theme.rememberThemeColorScheme
 import com.cinewall.app.ui.viewmodels.AppViewModel
 import com.cinewall.app.utils.StoragePermissions
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,7 +53,8 @@ class MainActivity : ComponentActivity() {
             val themePalette by appViewModel.themePalette.collectAsStateWithLifecycle()
             val textSizeAlias by appViewModel.textSize.collectAsStateWithLifecycle()
             val textSize = ConfigLoader.CONF.ui.textSizes[textSizeAlias] ?: 1.0f
-            val completeOnboarding by appViewModel.completeOnboarding.collectAsStateWithLifecycle()
+            val completeOnboarding by appViewModel.completeOnboarding.collectAsStateWithLifecycle(null)
+            Log.i("MainActivity", "xxx ${completeOnboarding}")
 
             if (themeMode != null && themePalette != null && completeOnboarding != null) {
                 val mode = ThemeMode.entries.getOrElse(themeMode!!) { ThemeMode.DARK }
@@ -63,9 +66,7 @@ class MainActivity : ComponentActivity() {
                     }
                 val palette = ThemePalette.fromId(themePalette)
 
-                CompositionLocalProvider(
-                    LocalThemePalette provides palette,
-                ) {
+                CompositionLocalProvider(LocalThemePalette provides palette) {
                     MaterialTheme(
                         colorScheme = rememberThemeColorScheme(palette, darkMode),
                         typography = getSizedTypography(textSize),
@@ -106,17 +107,21 @@ private fun RequestMediaPermissionsIfNeeded() {
 
 @Composable
 fun Application(appViewModel: AppViewModel) {
-    val completeOnboarding by appViewModel.completeOnboarding.collectAsStateWithLifecycle(false)
+    val completeOnboarding by appViewModel.completeOnboarding.collectAsStateWithLifecycle(null)
 
+    if (completeOnboarding == null) {
+        LoadingPage()
+        return
+    }
     if (completeOnboarding != true) {
         WelcomeScreen(appViewModel.configRepository)
         return
     }
 
     val mediaReady by appViewModel.mediaReady.collectAsStateWithLifecycle()
-    if (!mediaReady) {
-        LoadingPage()
-        return
-    }
+//    if (!mediaReady) {
+//        LoadingPage()
+//        return
+//    }
     CineWallNavHost(appViewModel)
 }
