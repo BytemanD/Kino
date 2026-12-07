@@ -14,11 +14,11 @@ import com.sksamuel.hoplite.addResourceSource
  * 不需要额外的 Gradle 复制任务。缺少 application.yml 时应用仍可浏览和播放，只是刮削不可用。
  */
 object ConfigLoader {
-    val CONF: CineWallConfig by lazy {
+    val CONF: KinoConfig by lazy {
         ConfigLoaderBuilder.default()
             .addResourceSource("/application.yml", optional = true)
             .addResourceSource("/application-default.yml")
             .build()
-            .loadConfigOrThrow<CineWallConfig>()
+            .loadConfigOrThrow<KinoConfig>()
     }
 }

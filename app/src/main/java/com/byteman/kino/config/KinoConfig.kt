@@ -4,7 +4,7 @@ package com.byteman.kino.config
  * Kino 配置模型，默认值来自 `app/src/main/resources/application-default.yml`，
  * 可被同目录下的本地 `application.yml`（不提交仓库）覆盖，详见 [ConfigLoader]。
  */
-data class CineWallConfig(
+data class KinoConfig(
     val ui: UIConfig = UIConfig(),
     val tmdb: TmdbConfig = TmdbConfig(),
     val library: LibraryConfig = LibraryConfig(),
