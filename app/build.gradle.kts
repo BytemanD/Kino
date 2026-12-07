@@ -17,11 +17,11 @@ val appVersionName = "1.0.3"
 val appVersionCode = 4
 
 android {
-    namespace = "com.cinewall.app"
+    namespace = "com.byteman.kino"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.cinewall.app"
+        applicationId = "com.byteman.kino"
         minSdk = 24
         targetSdk = 36
         versionCode = appVersionCode

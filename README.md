@@ -24,7 +24,7 @@
 ## 项目结构
 
 ```
-app/src/main/java/com/cinewall/app/
+app/src/main/java/com/byteman/kino/
 ├── config/          # YAML 配置：CineWallConfig, ConfigLoader（Hoplite）
 ├── db/              # Room：AppDatabase, MediaDao, TvSeasonDao, TypeConverters
 ├── model/           # 数据模型：MediaItem, MediaType, PlaybackProgress, ScanResult；PrefsOption（DataStore 封装）
