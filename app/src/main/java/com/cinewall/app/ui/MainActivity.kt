@@ -1,7 +1,9 @@
 package com.cinewall.app.ui
 
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
+import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -19,8 +21,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.MaterialTheme
@@ -74,8 +78,16 @@ class MainActivity : ComponentActivity() {
                         colorScheme = rememberThemeColorScheme(palette, darkMode),
                         typography = getSizedTypography(textSize),
                     ) {
+                        val backgroundColor = MaterialTheme.colorScheme.background
+
                         SideEffect {
                             isThemeReady = true
+                        }
+                        // 系统栏（含平板底部的手势条区域）跟随应用主题背景色，
+                        // 避免浅色模式下底部出现一条突兀的白色操作栏。
+                        SideEffect {
+                            val window = this@MainActivity.window
+                            applySystemBarColors(window, backgroundColor.toArgb(), darkMode)
                         }
                         // 首次进入主页后按设置执行「启动后自动扫描 / 自动刮削」
                         LaunchedEffect(completeOnboarding) {
@@ -94,6 +106,29 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+}
+
+/**
+ * 让状态栏 / 导航栏（平板底部手势条区域）使用应用主题背景色，
+ * 并根据深浅主题切换系统栏图标颜色。
+ */
+@Suppress("DEPRECATION")
+private fun applySystemBarColors(
+    window: Window,
+    color: Int,
+    darkTheme: Boolean,
+) {
+    window.statusBarColor = color
+    window.navigationBarColor = color
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        // 关闭系统自动加的对比度蒙层，否则浅色背景上会多出一条灰/白底
+        window.isStatusBarContrastEnforced = false
+        window.isNavigationBarContrastEnforced = false
+    }
+    WindowCompat.getInsetsController(window, window.decorView).apply {
+        isAppearanceLightStatusBars = !darkTheme
+        isAppearanceLightNavigationBars = !darkTheme
     }
 }
 

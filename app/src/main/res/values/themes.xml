@@ -8,6 +8,8 @@
         <item name="android:windowNoTitle">true</item>
         <item name="android:windowFullscreen">false</item>
         <item name="android:windowAllowEnterTransitionOverlap">true</item>
+        <item name="android:statusBarColor">@color/color_background</item>
+        <item name="android:navigationBarColor">@color/color_background</item>
     </style>
 
     <!-- 启动页：深色背景 + 居中 LOGO，主题数据加载完成后切换到 Theme.CineWall -->
