@@ -111,6 +111,32 @@ douban:
 
 首次构建会下载 Gradle 与 Android Gradle Plugin，请保持网络畅通。
 
+## 构建 release
+
+### 1. 生成签名文件
+
+> 方法1: 用 Android Studio（推荐）
+
+1. 点击菜单栏 Build > Generate Signed Bundle / APK。
+2. 选择 APK（或 Bundle），点击 Next。 
+3. 在 Key store path 处点击 Create new...
+4. 填写信息
+
+> 方法2: 用命令行 keytool
+```bash
+keytool -genkey -v -keystore ~/my-release-key.jks -keyalg RSA -keysize 2048 -validity 10000 -alias my-key
+```
+
+### 2. 配置 Gradle 自动签名
+
+1. 创建 keystore.properties（放在项目根目录）
+    ```properties
+    storeFile=</your/store/file/path/keystore.jks>
+    storePassword=<你的密钥库密码>
+    keyAlias=<your-key-alais>
+    keyPassword=<your key password>
+    ```
+
 ## 注意
 
 - TMDb 刮削需自行申请 [TMDb API Key](https://www.themoviedb.org/settings/api) 并填入 `application.yml`。

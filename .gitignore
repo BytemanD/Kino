@@ -64,3 +64,5 @@ application.yml
 .tmp/
 native/
 kotlin-profile/
+keystore.properties
+
