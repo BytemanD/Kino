@@ -73,9 +73,9 @@ object StoragePermissions {
         when (result) {
             AllFilesAccessResult.ALREADY_GRANTED -> "所有文件访问已开启"
             AllFilesAccessResult.OPENED_APP_PAGE -> "已打开“所有文件访问”页面，请开启后返回，状态会自动刷新"
-            AllFilesAccessResult.OPENED_ALL_FILES_LIST -> "已打开“所有文件访问”列表，找到 CineWall 并开启后返回"
+            AllFilesAccessResult.OPENED_ALL_FILES_LIST -> "已打开“所有文件访问”列表，找到 Kino 并开启后返回"
             AllFilesAccessResult.OPENED_APP_DETAILS -> "已打开应用详情，请进入 权限 → 所有文件访问 开启后返回"
-            AllFilesAccessResult.UNSUPPORTED -> "此设备没有可用的授权页面，请在系统设置 → 应用 → CineWall → 权限中手动开启"
+            AllFilesAccessResult.UNSUPPORTED -> "此设备没有可用的授权页面，请在系统设置 → 应用 → Kino → 权限中手动开启"
         }
 
     private fun appDetailsIntent(context: Context): Intent =

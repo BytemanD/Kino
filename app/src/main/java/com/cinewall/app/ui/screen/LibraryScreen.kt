@@ -14,80 +14,50 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-// import androidx.compose.material3.SegmentedButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.MaterialTheme
 import com.cinewall.app.model.MediaItem
-import com.cinewall.app.model.MediaType
-import com.cinewall.app.repository.ConfigRepository
-import com.cinewall.app.repository.MediaRepository
 import com.cinewall.app.ui.components.BodyText
-import com.cinewall.app.ui.components.ConfirmDialog
-import com.cinewall.app.ui.components.EmptyLibraryState
 import com.cinewall.app.ui.components.ChipGroup
+import com.cinewall.app.ui.components.ConfirmDialog
 import com.cinewall.app.ui.components.DefaultBtn
+import com.cinewall.app.ui.components.EmptyLibraryState
 import com.cinewall.app.ui.components.LabelText
 import com.cinewall.app.ui.components.SpacedRow
 import com.cinewall.app.ui.components.TvPosterCard
+import com.cinewall.app.ui.viewmodels.AppViewModel
 import com.cinewall.app.ui.viewmodels.LibraryViewModel
-import com.cinewall.app.utils.aggregateForDisplay
-import kotlinx.coroutines.launch
-
-private val KINDS = listOf("all", "movies", "shows")
-private val KIND_LABELS = listOf("全部", "电影", "剧集")
-private val SORTS = listOf("最近添加", "名称", "评分", "年份")
+import com.cinewall.app.ui.viewmodels.activityViewModel
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun LibraryScreen(
-    repository: MediaRepository,
-    configRepository: ConfigRepository,
+    appViewModel: AppViewModel,
     modifier: Modifier = Modifier,
     initialKind: String = "all",
     onOpenDetail: (MediaItem) -> Unit,
     onNavigateToSetting: () -> Unit,
-    viewModel: LibraryViewModel = LibraryViewModel(repository, configRepository),
+    viewModel: LibraryViewModel = activityViewModel(factory = LibraryViewModel.factory(appViewModel, initialKind)),
 ) {
-    val scope = rememberCoroutineScope()
-    var kind by remember(initialKind) {
-        mutableIntStateOf(KINDS.indexOf(initialKind).coerceAtLeast(0))
-    }
-    var sort by remember { mutableIntStateOf(0) }
     var pendingClearMedia by remember { mutableStateOf(false) }
 
-    val allItems by repository.getAllMedia().collectAsState(initial = emptyList())
-    val movieItems by repository.getMediaByType(MediaType.MOVIE).collectAsState(initial = emptyList())
-    val showItems by repository.getMediaByType(MediaType.TV_SHOW).collectAsState(initial = emptyList())
-    // 与首页一致：同一部剧只显示一个卡片
-    val all = remember(allItems) { allItems.aggregateForDisplay() }
-    val movies = remember(movieItems) { movieItems.aggregateForDisplay() }
-    val shows = remember(showItems) { showItems.aggregateForDisplay() }
-    val folders = repository.loadScanFolders()
+    val items by viewModel.items.collectAsStateWithLifecycle()
+    val kind by viewModel.kind.collectAsStateWithLifecycle()
+    val sort by viewModel.sort.collectAsStateWithLifecycle()
+    val status by viewModel.status.collectAsStateWithLifecycle()
+    val scanning by viewModel.scanning.collectAsStateWithLifecycle()
+    val scraping by viewModel.scraping.collectAsStateWithLifecycle()
+    val folders by viewModel.hasFolders.collectAsStateWithLifecycle()
 
-    val source =
-        when (kind) {
-            1 -> movies
-            2 -> shows
-            else -> all
-        }
-    val items =
-        when (sort) {
-            0 -> source.sortedByDescending { it.scannedAt }
-            1 -> source.sortedBy { it.displayTitle }
-            2 -> source.sortedByDescending { it.voteAverage }
-            else -> source.sortedByDescending { it.year }
-        }
     Box(
         modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 24.dp),
@@ -96,39 +66,44 @@ fun LibraryScreen(
             Spacer(Modifier.height(8.dp))
             SpacedRow {
                 ChipGroup(
-                    KIND_LABELS,
-                    onChanged = { v -> kind = v },
+                    viewModel.kindLabels,
+                    onChanged = { v -> viewModel.selectKind(v) },
                     label = "类别:",
                     defaultSelected = kind,
                 )
                 Spacer(Modifier.weight(1f))
                 DefaultBtn(
-                    { scope.launch { viewModel.scanAll() } },
+                    { viewModel.scan() },
                     label = "扫描",
-                    enabled = !viewModel.scanning.collectAsState().value,
+                    enabled = !scanning,
                 )
                 DefaultBtn(
-                    { scope.launch { viewModel.scrapeAllUnscraped() } },
+                    { viewModel.scrape() },
                     label = "刮削",
-                    enabled = !viewModel.scraping.collectAsState().value,
+                    enabled = !scraping,
                 )
                 DefaultBtn(
                     { pendingClearMedia = true },
                     label = "清空媒体",
-                    enabled = !viewModel.scanning.collectAsState().value && !viewModel.scraping.collectAsState().value,
+                    enabled = !scanning && !scraping,
                 )
             }
-            ChipGroup(SORTS, onChanged = { v -> sort = v }, label = "排序:")
+            ChipGroup(
+                viewModel.sortLabels,
+                onChanged = { v -> viewModel.selectSort(v) },
+                label = "排序:",
+                defaultSelected = sort,
+            )
             if (items.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     EmptyLibraryState(
-                        hasFolders = folders.isNotEmpty(),
+                        hasFolders = folders,
                         onAddFolder = { onNavigateToSetting() },
-                        onScan = { scope.launch { repository.scanFolders() } },
+                        onScan = { viewModel.scan() },
                         title = "这里还没有内容",
                         description =
-                            if (folders.isEmpty()) {
-                                "添加一个媒体目录，CineWall 会自动扫描视频并整理海报墙。"
+                            if (!folders) {
+                                "添加一个媒体目录，Kino 会自动扫描视频并整理海报墙。"
                             } else {
                                 "没有符合当前筛选条件的条目，试试重新扫描。"
                             },
@@ -154,7 +129,7 @@ fun LibraryScreen(
             }
         }
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
-            BottomBar(viewModel, items.size)
+            BottomBar(status, items.size)
         }
     }
 
@@ -164,7 +139,7 @@ fun LibraryScreen(
             message = "将清空已扫描的媒体和季信息，不会删除硬盘上的文件，也不会移除已添加的媒体文件夹。",
             confirmLabel = "清空",
             onConfirm = {
-                scope.launch { viewModel.clearMedia() }
+                viewModel.clearMedia()
                 pendingClearMedia = false
             },
             onDismiss = { pendingClearMedia = false },
@@ -174,7 +149,7 @@ fun LibraryScreen(
 
 @Composable
 private fun BottomBar(
-    viewModel: LibraryViewModel,
+    status: String,
     itemSize: Int,
 ) {
     Row(
@@ -190,7 +165,7 @@ private fun BottomBar(
             }
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-            LabelText(viewModel.status.collectAsState().value)
+            LabelText(status)
         }
     }
 }

@@ -13,7 +13,6 @@ buildscript {
         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.20")
         classpath("org.jetbrains.kotlin:compose-compiler-gradle-plugin:2.2.20")
         classpath("com.google.devtools.ksp:symbol-processing-gradle-plugin:2.2.20-2.0.4")
-        classpath("androidx.navigation:navigation-safe-args-gradle-plugin:2.8.0")
     }
 }
 tasks.register<Delete>("clean") {

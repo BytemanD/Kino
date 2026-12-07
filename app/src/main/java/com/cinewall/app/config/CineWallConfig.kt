@@ -1,9 +1,8 @@
 package com.cinewall.app.config
 
-/** CineWall 刮削配置，从本地 application-default.yml 读取。
- *
- * 配置文件位于项目根目录，构建时复制到 src/main/assets/application-default.yml。
- * 该文件不提交到代码仓库。若不存在，所有字段为 null，刮削功能不可用但应用正常运行。
+/**
+ * Kino 配置模型，默认值来自 `app/src/main/resources/application-default.yml`，
+ * 可被同目录下的本地 `application.yml`（不提交仓库）覆盖，详见 [ConfigLoader]。
  */
 data class CineWallConfig(
     val ui: UIConfig = UIConfig(),
@@ -38,6 +37,7 @@ data class UIConfig(
 )
 
 data class LibraryConfig(
+    /** 自动加载同名字幕的默认值；播放器读取的是 player.autoSubtitle，这里保留以兼容旧配置文件 */
     val autoSubtitle: Boolean = true,
     val autoScanAfterStarted: Boolean = true,
     val autoScrapAfterScan: Boolean = true,

@@ -45,7 +45,7 @@ fun EmptyLibraryState(
                 description ?: if (hasFolders) {
                     "目录已经添加，但还没有发现视频。检查权限或重新扫描一次。"
                 } else {
-                    "在设置中添加本地文件夹或 U 盘目录，CineWall 会自动扫描视频并整理海报墙。"
+                    "在设置中添加本地文件夹或 U 盘目录，Kino 会自动扫描视频并整理海报墙。"
                 },
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -6,7 +6,6 @@ import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
 import androidx.compose.foundation.background
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -31,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Diversity1
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Pause
@@ -60,11 +58,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.nativeKeyCode
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,7 +74,6 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
-import com.cinewall.app.model.PlaybackSettings
 import com.cinewall.app.ui.components.BodyText
 import com.cinewall.app.ui.components.DefaultBtn
 import com.cinewall.app.ui.components.IconBtn
@@ -101,69 +93,19 @@ import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.to
 
-/** 播放器里统一使用的倍速档位和画面比例档位。 */
-// val PLAYBACK_SPEEDS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f, 3.0f)
-
 /** 剧集选择器中的一集。 */
 data class EpisodeOption(val id: String, val label: String, val current: Boolean)
 
 /**
- * 全屏手势层：
- * - 左右半屏上下拖动 → 亮度 / 音量
- * - 中间横向拖动 → 预览快进/快退，松手才真正跳转，拖动期间上方显示时间提示
- * - 单击显示/隐藏控制条，双击中间暂停、双击左右 ±步长
- * - 遥控器菜单键打开配置面板
- */
-
-/**
- * 遥控器按键处理：仅用于面板打开期间的菜单键关闭面板。
- * 播放/暂停、快进/后退已在 PlayerScreen 根层 onPreviewKeyEvent 中统一拦截。
- *
- * - 控制条显示时：directional 按键交给控制条按钮内部 D-Pad 导航，不拦截。
- * - 面板打开时：directional 按键交给面板内部导航，不拦截。
- */
-@Composable
-fun PlayerKeyHandler(
-    enabled: Boolean,
-    controlsVisible: Boolean,
-    onMenu: () -> Unit,
-    menuEnabled: Boolean = true,
-    modifier: Modifier = Modifier,
-) {
-    val currentMenu by rememberUpdatedState(onMenu)
-
-    Box(
-        modifier =
-            modifier
-                .fillMaxSize()
-                .focusable()
-                .onPreviewKeyEvent { event ->
-                    Log.i("APP", "onKeyEvent: ${event.nativeKeyEvent}")
-                    if (!enabled || event.type != KeyEventType.KeyUp) return@onPreviewKeyEvent false
-                    val keyCode = event.key.nativeKeyCode
-                    // 菜单键无论面板是否打开都要响应：打开 / 关闭面板。
-                    if (menuEnabled && (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_INFO)) {
-                        currentMenu()
-                        return@onPreviewKeyEvent true
-                    }
-                    // 控制条显示时，方向键交给控制条按钮内部导航，不拦截。
-                    if (controlsVisible) {
-                        return@onPreviewKeyEvent false
-                    }
-                    // 控制条不显示时，非菜单按键不再消费，交给根层 onPreviewKeyEvent 处理播放控制。
-                    false
-                },
-    )
-}
-
-/**
  * 全屏触摸手势层：放在控制条之上，控制条显隐都不影响长按 / 亮度 / 音量 / 点按 / 拖动。
  * 只避开顶部标题区和底部控制区，避免挡住返回、设置、进度条等按钮。
+ * 手势包括：左右半屏上下拖动 → 亮度 / 音量；中间横向拖动 → 预览快进/快退；
+ * 单击显示/隐藏控制条，双击中间暂停、双击左右 ±步长；长按 → 临时倍速。
+ * 遥控器按键由 PlayerScreen 根层统一处理（菜单键开面板、方向键 seek、返回键退出）。
  */
 @Composable
 fun PlayerGestures(
     viewModel: PlayerViewModel,
-    seekRangeMs: Long,
     onTap: () -> Unit,
     onDoubleTap: (Float) -> Unit,
     onLongPressStart: () -> Unit,
@@ -184,14 +126,12 @@ fun PlayerGestures(
     val currentSeekStart by rememberUpdatedState(onSeekStart)
     val currentSeekPreview by rememberUpdatedState(onSeekPreview)
     val currentSeekEnd by rememberUpdatedState(onSeekEnd)
-    val currentSeekRange by rememberUpdatedState(seekRangeMs)
     val longPressHandler = remember { Handler(Looper.getMainLooper()) }
 
     // 手势层只覆盖中间视频区域，顶部标题和底部控制条完全不被遮挡，
     // 这样按钮、进度条既能触摸也能用遥控器聚焦。
     val enabled = !viewModel.showPanel.collectAsState().value
 
-    Log.i("PlayerGestures", "enabled: $enabled")
     if (!enabled) {
         return Box {}
     }
@@ -216,7 +156,8 @@ fun PlayerGestures(
                     var seekAccum = 0f
                     val leftEdge = size.width * 0.32f
                     val rightEdge = size.width * 0.68f
-                    val totalMs = currentSeekRange.takeIf { it > 0 } ?: 60_000L
+                    // 拖动幅度换算成时长时取当前视频总长（未知时按 1 分钟估算）
+                    val totalMs = viewModel.controller.duration.takeIf { it > 0 } ?: 60_000L
 
                     // 按住不动 500ms 触发临时倍速；一旦拖动就取消。
                     // awaitEachGesture 是受限协程作用域，不能用 launch，因此用 Handler。
@@ -412,7 +353,6 @@ fun BottomControls(
                     KeyEvent.KEYCODE_BACK to { viewModel.closeControl() },
                     KeyEvent.KEYCODE_DPAD_DOWN to {
                         viewModel.closeControl()
-
                     },
                     KeyEvent.KEYCODE_DPAD_UP to { },
                 ),
@@ -730,7 +670,7 @@ fun SettingsMenu(
                         SwitchRow(
                             "自动加载同名字幕",
                             viewModel.autoSubtitle.collectAsState().value,
-                            onCheckedChange = { v -> setOf(viewModel.setAutoSubtitle(v)) },
+                            onCheckedChange = { v -> viewModel.setAutoSubtitle(v) },
                         )
                     }
                     3 -> {
@@ -764,7 +704,8 @@ private fun ChoiceGrid(
     column: Int = 4,
     onChanged: (Int) -> Unit,
 ) {
-    var selected by remember { mutableIntStateOf(selectedIndex) }
+    // 外部 selectedIndex 变化时同步内部状态
+    var selected by remember(selectedIndex) { mutableIntStateOf(selectedIndex) }
     items.chunked(column).forEach { row ->
         Row(
             Modifier.fillMaxWidth(),
@@ -912,6 +853,7 @@ fun CenterToast(
 
     val clockFormat = remember { android.text.format.DateFormat.getTimeFormat(context) }
     var currentTimeText by remember { mutableStateOf("") }
+    val toast by viewModel.toastMessage.collectAsState()
 
     val progressState =
         rememberProgressStateWithTickInterval(
@@ -950,7 +892,8 @@ fun CenterToast(
             Box(Modifier.weight(1f))
             Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.Center) {
                 if (!viewModel.isPlaying.collectAsState().value) {
-                    Box(Modifier.setBackGround(bgColor = Color.Black.copy(alpha = 0.8f), padding = 8.dp),
+                    Box(
+                        Modifier.setBackGround(bgColor = Color.Black.copy(alpha = 0.8f), padding = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
@@ -964,14 +907,15 @@ fun CenterToast(
             }
             Box(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                if (viewModel.toastMessage.collectAsState().value.isNotEmpty()) {
+                if (toast.isNotEmpty()) {
                     Box(
                         Modifier.setBackGround(bgColor = Color.Black.copy(alpha = 0.8f), padding = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(viewModel.toastMessage.collectAsState().value, color = Color.White)
+                        Text(toast, color = Color.White)
                     }
-                    LaunchedEffect(Unit) {
+                    // 以提示文本为 key：新提示会重置倒计时，不会被旧计时提前清掉
+                    LaunchedEffect(toast) {
                         delay(durationMs.milliseconds)
                         viewModel.cleanToastMessage()
                     }

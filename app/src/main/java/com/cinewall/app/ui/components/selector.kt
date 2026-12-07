@@ -39,7 +39,8 @@ fun SelectableRow(
     startEdge: FocusRequester = FocusRequester.Default,
     endEdge: FocusRequester = FocusRequester.Default,
 ) {
-    var selectedIndex by remember { mutableIntStateOf(selected) }
+    // 外部 selected 变化时同步内部状态（同时防住 -1 之类的越界值）
+    var selectedIndex by remember(selected) { mutableIntStateOf(selected.coerceAtLeast(0)) }
     val shape = if (circle) CircleShape else RoundedCornerShape(8.dp)
     val color = color ?: MaterialTheme.colorScheme.primary
     Row(

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">CineWall</string>
+    <string name="app_name">Kino</string>
     <string name="tab_movies">电影</string>
     <string name="tab_shows">剧集</string>
     <string name="tab_settings">设置</string>

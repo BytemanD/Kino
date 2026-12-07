@@ -19,6 +19,9 @@
 *.tar.gz
 *.rar
 
+# Gradle Wrapper 必须随仓库提交，否则 clone 下来无法执行 ./gradlew
+!gradle/wrapper/gradle-wrapper.jar
+
 # virtual machine crash logs, see http://www.java.com/en/download/help/error_hotspot.xml
 hs_err_pid*
 replay_pid*
@@ -56,3 +59,8 @@ key.properties
 Thumbs.db
 
 application.yml
+
+# Gradle 误生成在项目目录里的缓存文件
+.tmp/
+native/
+kotlin-profile/

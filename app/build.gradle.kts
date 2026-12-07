@@ -5,7 +5,6 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
-    id("androidx.navigation.safeargs")
     id("org.jlleitschuh.gradle.ktlint") version "12.3.0"
 }
 
@@ -65,9 +64,7 @@ kotlin {
 dependencies {
     implementation("androidx.compose.foundation:foundation-layout")
     val composeBom = platform("androidx.compose:compose-bom:2024.10.00")
-    val tvComposeVersion = "1.0.0"
     val roomVersion = "2.7.0"
-//    val exoVersion = "2.18.7"
     val coilVersion = "2.6.0"
     val lifecycleVersion = "2.8.2"
 
@@ -79,9 +76,8 @@ dependencies {
     implementation("androidx.fragment:fragment-ktx:1.8.2")
     implementation("androidx.core:core-splashscreen:1.0.1")
 
-    // Compose for TV
+    // Compose for TV：tv-material 自带 tv-foundation，无需单独引入
     implementation("androidx.tv:tv-material:1.1.0")
-    implementation("androidx.tv:tv-foundation:$tvComposeVersion")
 
     // Compose UI
     implementation("androidx.compose.ui:ui")
@@ -90,7 +86,6 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.animation:animation")
-    implementation("androidx.compose.runtime:runtime-livedata")
 
     // Navigation Compose
     implementation("androidx.navigation:navigation-compose:2.8.0")
@@ -104,12 +99,8 @@ dependencies {
     implementation("androidx.datastore:datastore-core:1.1.0")
     implementation("androidx.datastore:datastore-preferences-core:1.1.0")
     implementation("androidx.datastore:datastore-preferences:1.1.0")
-//    implementation("androidx.datastore:datastore-preferences-rxjava3:1.3.0")
 
-    // ExoPlayer
-//    implementation("com.google.android.exoplayer:exoplayer:$exoVersion")
-//    implementation("com.google.android.exoplayer:extension-okhttp:$exoVersion")
-    // ExoPlayer New
+    // ExoPlayer / media3
     implementation("androidx.media3:media3-exoplayer:1.12.0-rc01")
     implementation("androidx.media3:media3-datasource-okhttp:1.12.0-rc01")
     implementation("androidx.media3:media3-ui:1.12.0-rc01")
@@ -126,18 +117,16 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:$lifecycleVersion")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:$lifecycleVersion")
 
-    // TV Leanback (for leanback utilities if needed)
-    implementation("androidx.leanback:leanback:1.2.0")
-
     // MediaStore / Storage helpers
-    implementation("androidx.media:media:1.7.0")
     implementation("androidx.documentfile:documentfile:1.0.1")
 
-    // Hoplite config library (reads application.yml from assets at runtime)
+    // Hoplite config library（读取 resources/application.yml）
     implementation("com.sksamuel.hoplite:hoplite-core:2.9.0")
     implementation("com.sksamuel.hoplite:hoplite-yaml:2.9.0")
 
     // Test
+    testImplementation("junit:junit:4.13.2")
+
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest:1.7.3")
 

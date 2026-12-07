@@ -24,8 +24,6 @@
     <uses-permission
         android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
-    <!-- 系统窗口（电影模式/全屏播放） -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application
         android:name=".ui.CineWallApplication"
@@ -56,17 +54,6 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
-
-        <!-- 视频播放 Activity：横屏全屏 -->
-        <activity
-            android:name=".ui.player.PlayerActivity"
-            android:exported="false"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
-            android:resizeableActivity="true"
-            android:screenOrientation="landscape"
-            android:theme="@style/Theme.CineWall.Player"
-            android:windowSoftInputMode="adjustResize" />
-
     </application>
 
 </manifest>

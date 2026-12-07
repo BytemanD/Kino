@@ -6,17 +6,17 @@ import java.util.regex.Pattern
 object TvShowMatcher {
     private val PATTERNS =
         listOf(
+            // S01E01E02（先匹配双集，避免被 SxxExx 截断）
+            Pattern.compile("(?i)[._\\s-]s(\\d{1,3})[e](\\d{1,3})[e](\\d{1,3})"),
             // S01E01 / s01e01
             Pattern.compile("(?i)[._\\s-]s(\\d{1,3})[e](\\d{1,3})"),
-            // S01E01E02
-            Pattern.compile("(?i)[._\\s-]s(\\d{1,3})[e](\\d{1,3})[e](\\d{1,3})"),
             // 1x01
             Pattern.compile("(?i)[._\\s-](\\d{1,2})x(\\d{1,3})"),
             // 第01季第02集
-            Pattern.compile("(?i)第\\s*(\\d{1,3})\\s*季.*?第\\s*(\\d{1,3})\\s*集"),
-            // 第02集
-            Pattern.compile("(?i)第\\s*(\\d{1,3})\\s*集"),
-            // EP01
+            Pattern.compile("第\\s*(\\d{1,3})\\s*季.*?第\\s*(\\d{1,3})\\s*集"),
+            // 第02集（只有集号，季号按 1 处理）
+            Pattern.compile("第\\s*(\\d{1,3})\\s*集"),
+            // EP01（同上）
             Pattern.compile("(?i)[._\\s-]ep(\\d{1,3})"),
         )
 
@@ -31,9 +31,15 @@ object TvShowMatcher {
         for (pattern in PATTERNS) {
             val matcher = pattern.matcher(name)
             if (matcher.find()) {
-                val season = if (matcher.groupCount() >= 1) matcher.group(1)?.toIntOrNull() ?: 0 else 0
-                val episode = if (matcher.groupCount() >= 2) matcher.group(2)?.toIntOrNull() ?: 0 else 0
-                return MatchResult(true, season, episode)
+                val first = matcher.group(1)?.toIntOrNull() ?: 0
+                // 「第02集」「EP01」这类模式只捕获集号；季号缺省按 1 处理，
+                // 否则会被记成 S02E00 / S01E00，影响分季显示和 TMDb 单集查询。
+                val second = if (matcher.groupCount() >= 2) matcher.group(2)?.toIntOrNull() else null
+                return if (second != null) {
+                    MatchResult(true, first, second)
+                } else {
+                    MatchResult(true, 1, first)
+                }
             }
         }
         return MatchResult(false)
@@ -47,7 +53,7 @@ object TvShowMatcher {
                 Regex("(?i)[._\\s-]*s\\d{1,3}e\\d{1,3}.*"),
                 Regex("(?i)[._\\s-]*\\d{1,2}x\\d{1,3}.*"),
                 Regex("(?i)[._\\s-]*ep\\d{1,3}.*"),
-                Regex("第\\s*\\d{1,3}\\s*集.*"),
+                Regex("第\\s*\\d{1,3}\\s*季?.*"),
             ).fold(name) { acc, regex -> regex.replace(acc, "") }
         return stripped.trim(' ', '.', '_', '-').ifBlank { name }
     }

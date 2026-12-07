@@ -1,6 +1,5 @@
 package com.cinewall.app.ui.screen
 
-import android.annotation.SuppressLint
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -22,7 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.runtime.Composable
@@ -30,14 +28,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,8 +48,6 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import com.cinewall.app.config.ConfigLoader
 import com.cinewall.app.model.TmdbLanguage
-import com.cinewall.app.repository.ConfigRepository
-import com.cinewall.app.repository.MediaRepository
 import com.cinewall.app.ui.components.Alert
 import com.cinewall.app.ui.components.AlertType
 import com.cinewall.app.ui.components.ConfirmDialog
@@ -64,78 +58,52 @@ import com.cinewall.app.ui.components.SettingCardListRow
 import com.cinewall.app.ui.components.SettingRadioGroupRow
 import com.cinewall.app.ui.components.SettingSwitchRow
 import com.cinewall.app.ui.components.tvTouchClick
-import com.cinewall.app.ui.theme.LocalThemePalette
 import com.cinewall.app.ui.theme.ThemePalette
+import com.cinewall.app.ui.viewmodels.AppViewModel
 import com.cinewall.app.ui.viewmodels.ConfigViewModel
 import com.cinewall.app.utils.FriendlyPath
 import com.cinewall.app.utils.StoragePermissions
 
-@SuppressLint("ViewModelConstructorInComposable")
 @Composable
 fun SettingsScreen(
-    repository: MediaRepository,
-    configRepository: ConfigRepository,
+    appViewModel: AppViewModel,
+    viewModel: ConfigViewModel,
     modifier: Modifier = Modifier,
-    viewModel: ConfigViewModel = ConfigViewModel(configRepository, repository),
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
-    // —— 媒体库文件夹（数据状态，保留本地） ——
-    var folders by remember { mutableStateOf(repository.loadScanFolders()) }
+    // —— 数据状态：全部来自 ViewModel（DataStore / 仓库） ——
+    val folders by viewModel.folders.collectAsState()
+    val status by viewModel.status.collectAsState()
+    val mediaGranted by viewModel.mediaGranted.collectAsState()
+    val allFilesGranted by viewModel.allFilesGranted.collectAsState()
 
-    // —— 权限状态（UI 状态，保留本地） ——
-    var status by remember { mutableStateOf("") }
-    var scanning by remember { mutableStateOf(false) }
-    var mediaGranted by remember { mutableStateOf(StoragePermissions.hasMediaPermissions(context)) }
-    var allFilesGranted by remember { mutableStateOf(StoragePermissions.hasAllFilesAccess(context)) }
-
-    // —— 文件夹选择/移除（UI 状态，保留本地） ——
+    // —— 仅弹窗开关属于界面状态 ——
     var showFolderPicker by remember { mutableStateOf(false) }
     var pendingRemoveFolder by remember { mutableStateOf<String?>(null) }
     var pendingClearFolders by remember { mutableStateOf(false) }
 
-    // —— 配置值：从 ConfigRepository 的 DataStore 收集，随存储值自动更新 ——
     val themeMode by viewModel.themeMode.collectAsState()
     val themePalette by viewModel.themePalette.collectAsState()
-
     val autoScanAfterStarted by viewModel.autoScanAfterStarted.collectAsState()
     val autoScrapAfterScan by viewModel.autoScrapAfterScan.collectAsState()
     val autoScrollDelay by viewModel.autoScrollDelay.collectAsState()
-
     val tmdbLanguage by viewModel.tmdbLanguage.collectAsState()
     val playbackAutoNext by viewModel.playbackAutoNext.collectAsState()
     val playbackRememberSpeed by viewModel.playbackRememberSpeed.collectAsState()
     val playbackSpeed by viewModel.playbackSpeed.collectAsState()
-    val playbackLongPressSpeed by viewModel.playbackLongPressSpeed.collectAsState()
-    val playbackSeekStepSeconds by viewModel.playbackSeekStepSeconds.collectAsState()
-    val playbackScaleMode by viewModel.playbackScaleMode.collectAsState()
-    val playbackShowCurrentTime by viewModel.playbackShowCurrentTime.collectAsState()
-    val playbackShowProgressInfo by viewModel.playbackShowProgressInfo.collectAsState()
-    val autoSubtitle by viewModel.autoSubtitle.collectAsState(initial = configRepository.autoSubtitle.default)
+    val autoSubtitle by viewModel.autoSubtitle.collectAsState()
 
     val permissionLauncher =
         rememberLauncherForActivityResult(
             ActivityResultContracts.RequestMultiplePermissions(),
         ) { result ->
-            mediaGranted = result.values.all { it }
-            allFilesGranted = StoragePermissions.hasAllFilesAccess(context)
-            status = if (mediaGranted) "媒体文件读取权限已授予" else "未授予媒体文件读取权限"
+            viewModel.onMediaPermissionResult(result.values.all { it })
         }
 
     // 从系统设置页返回后自动刷新权限状态，不需要用户手动重进设置页
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
-        val newMedia = StoragePermissions.hasMediaPermissions(context)
-        val newAllFiles = StoragePermissions.hasAllFilesAccess(context)
-        if (newMedia != mediaGranted || newAllFiles != allFilesGranted) {
-            mediaGranted = newMedia
-            allFilesGranted = newAllFiles
-            if (newAllFiles) status = "所有文件访问已授予"
-        }
-    }
-
-    fun applyPalette(palette: String) {
-        viewModel.updateThemePalette(palette)
+        viewModel.onResume()
     }
 
     Box(
@@ -292,7 +260,7 @@ fun SettingsScreen(
                 }
             }
 
-            // —— 媒体库：目录管理 + 扫描/刮削 ——
+            // —— 媒体库：目录管理 ——
             SettingsCard(title = "媒体库", subtitle = "添加本地磁盘 / U 盘目录，扫描视频并刮削元数据") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (folders.isEmpty()) {
@@ -360,18 +328,12 @@ fun SettingsScreen(
             }
 
             // 权限状态：浏览本地磁盘/U盘必须授予
-
-            fun requestAllFilesGranted() {
-                val result = StoragePermissions.openAllFilesAccessSettings(context)
-                status = StoragePermissions.allFilesAccessMessage(result)
-            }
-
             SettingsCard(
                 title = "存储权限",
                 subtitle = "扫描本地磁盘和 U 盘中的视频需要以下权限",
             ) {
                 Alert(
-                    "${ if (mediaGranted) "已" else "未" }获取媒体文件读取权限",
+                    "${if (mediaGranted) "已" else "未"}获取媒体文件读取权限",
                     type = if (mediaGranted) AlertType.SUCCESS else AlertType.ERROR,
                     onClick =
                         if (!mediaGranted) {
@@ -383,11 +345,11 @@ fun SettingsScreen(
                         },
                 )
                 Alert(
-                    "${ if (allFilesGranted) "已" else "未" }获取所有文件访问权限",
+                    "${if (allFilesGranted) "已" else "未"}获取所有文件访问权限",
                     type = if (allFilesGranted) AlertType.SUCCESS else AlertType.ERROR,
                     onClick =
                         if (!allFilesGranted) {
-                            { requestAllFilesGranted() }
+                            { viewModel.requestAllFilesAccess() }
                         } else {
                             null
                         },
@@ -417,7 +379,7 @@ fun SettingsScreen(
                         Spacer(Modifier.weight(1f))
                         SettingButtonRow("重新刮削全部", subtitle = "覆盖现有元数据") {
                             DefaultBtn(
-                                { viewModel.resetCompleteOnboarding() },
+                                { viewModel.scrapeAll() },
                                 label = "执行",
                             )
                         }
@@ -447,12 +409,10 @@ fun SettingsScreen(
         val folder = pendingRemoveFolder as String
         ConfirmDialog(
             title = "移除媒体目录？",
-            message = "将从 CineWall 中移除「${FriendlyPath.folderLabel(folder)}」，不会删除硬盘上的文件。",
+            message = "将从 Kino 中移除「${FriendlyPath.folderLabel(folder)}」，不会删除硬盘上的文件。",
             confirmLabel = "移除",
             onConfirm = {
-                repository.removeScanFolder(folder)
-                folders = repository.loadScanFolders()
-                status = "已移除：${FriendlyPath.folderLabel(folder)}"
+                viewModel.removeFolder(folder)
                 pendingRemoveFolder = null
             },
             onDismiss = { pendingRemoveFolder = null },
@@ -465,9 +425,7 @@ fun SettingsScreen(
             message = "将移除所有已添加的媒体目录，相关访问权限也会一并释放。不会删除硬盘上的文件。",
             confirmLabel = "清空",
             onConfirm = {
-                repository.saveScanFolders(emptyList())
-                folders = emptyList()
-                status = "已清空文件夹列表"
+                viewModel.clearFolders()
                 pendingClearFolders = false
             },
             onDismiss = { pendingClearFolders = false },
@@ -478,17 +436,9 @@ fun SettingsScreen(
         FolderPickerDialog(
             allFilesGranted = allFilesGranted,
             onDismiss = { showFolderPicker = false },
-            onRequestAccess = {
-                val result = StoragePermissions.openAllFilesAccessSettings(context)
-                status = StoragePermissions.allFilesAccessMessage(result)
-            },
+            onRequestAccess = { viewModel.requestAllFilesAccess() },
             onPick = { path ->
-                val current = repository.loadScanFolders().toMutableSet()
-                if (current.add(path)) {
-                    repository.saveScanFolders(current.toList())
-                    folders = repository.loadScanFolders()
-                }
-                status = "已添加：${FriendlyPath.folderLabel(path)}"
+                viewModel.addFolder(path)
                 showFolderPicker = false
             },
         )
@@ -527,52 +477,5 @@ private fun SettingsCard(
                 }
             }
         }
-    }
-}
-
-/** 刮削配置项：左侧名称，右侧 icon + 可用状态。 */
-@Composable
-private fun ConfigStatusRow(
-    label: String,
-    available: Boolean,
-) {
-    Row(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
-                .padding(horizontal = 18.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
-        )
-        ConfigStatus(available)
-    }
-}
-
-/** 配置状态：右侧一行 icon + 文案，用 success/danger 区分可用与否。 */
-@Composable
-private fun ConfigStatus(available: Boolean) {
-    val semantic = LocalThemePalette.current
-    val color = if (available) semantic.success else semantic.danger
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(
-            imageVector = if (available) Icons.Filled.Check else Icons.Filled.Close,
-            contentDescription = if (available) "可用" else "不可用",
-            modifier = Modifier.size(20.dp),
-            tint = color,
-        )
-        Text(
-            text = if (available) "可用" else "不可用",
-            style = MaterialTheme.typography.labelLarge,
-            color = color,
-        )
     }
 }

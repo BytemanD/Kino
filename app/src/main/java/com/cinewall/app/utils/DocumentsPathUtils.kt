@@ -6,7 +6,6 @@ import android.net.Uri
 import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.MediaStore
-import android.webkit.MimeTypeMap
 
 /** SAF Uri 路径辅助：尽力将文档树 Uri 转为文件路径（Android 10+ 通常返回 null，此时走 MediaStore 兜底） */
 object DocumentsPathUtils {
@@ -110,14 +109,4 @@ object DocumentsPathUtils {
             cursor?.close()
         }
     }
-
-    fun isVideoMimeType(
-        context: Context,
-        uri: Uri,
-    ): Boolean {
-        val type = context.contentResolver.getType(uri) ?: return false
-        return type.startsWith("video/")
-    }
-
-    fun getExtension(fileName: String): String = MimeTypeMap.getFileExtensionFromUrl(fileName)
 }

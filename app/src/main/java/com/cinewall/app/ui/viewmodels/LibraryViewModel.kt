@@ -1,65 +1,99 @@
 package com.cinewall.app.ui.viewmodels
 
 import androidx.lifecycle.ViewModel
-import com.cinewall.app.repository.ConfigRepository
-import com.cinewall.app.repository.MediaRepository
-import kotlinx.coroutines.delay
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.cinewall.app.model.MediaItem
+import com.cinewall.app.model.MediaType
+import com.cinewall.app.utils.aggregateForDisplay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
-import kotlin.time.Duration.Companion.milliseconds
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 
+/**
+ * 媒体库页状态：分类 / 排序后的列表，以及扫描、刮削、清空的动作转发。
+ * 长任务本身由 AppViewModel 执行，切换页面不会中断。
+ */
 class LibraryViewModel(
-    val mediaRep: MediaRepository,
-    val configRep: ConfigRepository,
+    private val app: AppViewModel,
+    initialKind: String,
 ) : ViewModel() {
-    private val _statusText = MutableStateFlow("")
-    private val _scanning = MutableStateFlow(false)
-    private val _scraping = MutableStateFlow(false)
+    private val rep = app.mediaRepository
 
-    val status = _statusText.asStateFlow()
-    val scanning = _scanning.asStateFlow()
-    val scraping = _scraping.asStateFlow()
+    val kindLabels = listOf("全部", "电影", "剧集")
+    val sortLabels = listOf("最近添加", "名称", "评分", "年份")
 
-    suspend fun cleanStatus() {
-        delay(2000.milliseconds)
-        _statusText.value = ""
-    }
+    private val _kind = MutableStateFlow(kindIndexFor(initialKind))
+    val kind: StateFlow<Int> = _kind.asStateFlow()
 
-    suspend fun scanAll() {
-        _scanning.value = true
-        try {
-            _statusText.value = "开始扫描: 0%"
-            val result = mediaRep.scanFolders()
-            _statusText.value = "开始扫描: 100%"
-//            GlobalSnackBar.show("扫描完成：新增 ${result.totalFound} 部，移除 ${result.totalFound} 部")
-            if (configRep.autoScrapAfterScan.get().first() && result.totalFound > 0) {
-                scrapeAllUnscraped()
-            } else {
-                cleanStatus()
+    private val _sort = MutableStateFlow(0)
+    val sort: StateFlow<Int> = _sort.asStateFlow()
+
+    // 与首页一致：同一部剧只显示一个卡片
+    private val all: StateFlow<List<MediaItem>> =
+        rep.getAllMedia().map { it.aggregateForDisplay() }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private val movies: StateFlow<List<MediaItem>> =
+        rep.getMediaByType(MediaType.MOVIE).map { it.aggregateForDisplay() }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    private val shows: StateFlow<List<MediaItem>> =
+        rep.getMediaByType(MediaType.TV_SHOW).map { it.aggregateForDisplay() }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** 按当前分类和排序得到的列表 */
+    val items: StateFlow<List<MediaItem>> =
+        combine(all, movies, shows, _kind, _sort) { allItems, movieItems, showItems, kind, sort ->
+            val source =
+                when (kind) {
+                    1 -> movieItems
+                    2 -> showItems
+                    else -> allItems
+                }
+            when (sort) {
+                0 -> source.sortedByDescending { it.scannedAt }
+                1 -> source.sortedBy { it.displayTitle }
+                2 -> source.sortedByDescending { it.voteAverage }
+                else -> source.sortedByDescending { it.year }
             }
-        } finally {
-            _scanning.value = false
-        }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val hasFolders = app.hasFolders
+    val status = app.status
+    val scanning = app.scanning
+    val scraping = app.scraping
+
+    fun selectKind(index: Int) {
+        _kind.value = index
     }
 
-    suspend fun scrapeAllUnscraped() {
-        _scraping.value = true
-        try {
-            _statusText.value = "开始刮削: 0%"
-            mediaRep.scrapeAllUnscraped(updateProgress = { v ->
-                _statusText.value = "刮削中: $v%"
-            })
-            _statusText.value = "刮削完成: 100%"
-        } finally {
-            _scraping.value = false
-            cleanStatus()
-        }
+    fun selectSort(index: Int) {
+        _sort.value = index
     }
 
-    suspend fun clearMedia() {
-        mediaRep.clearMedia()
-        _statusText.value = "已清空媒体"
-        cleanStatus()
+    fun scan() = app.scan()
+
+    fun scrape() = app.scrapeUnscraped()
+
+    fun clearMedia() = app.clearMedia()
+
+    private fun kindIndexFor(routeKind: String): Int =
+        when (routeKind) {
+            "movies" -> 1
+            "shows" -> 2
+            else -> 0
+        }
+
+    companion object {
+        fun factory(
+            app: AppViewModel,
+            initialKind: String,
+        ) = viewModelFactory {
+            initializer { LibraryViewModel(app, initialKind) }
+        }
     }
 }

@@ -13,18 +13,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.MaterialTheme
 import com.cinewall.app.config.ConfigLoader
-import com.cinewall.app.repository.ConfigRepository
-import com.cinewall.app.repository.LocalMediaRepository
-import com.cinewall.app.repository.MediaRepository
 import com.cinewall.app.ui.navigation.CineWallNavHost
 import com.cinewall.app.ui.navigation.LoadingPage
 import com.cinewall.app.ui.screen.WelcomeScreen
@@ -33,7 +30,7 @@ import com.cinewall.app.ui.theme.ThemeMode
 import com.cinewall.app.ui.theme.ThemePalette
 import com.cinewall.app.ui.theme.getSizedTypography
 import com.cinewall.app.ui.theme.rememberThemeColorScheme
-import com.cinewall.app.ui.viewmodels.ConfigViewModel
+import com.cinewall.app.ui.viewmodels.AppViewModel
 import com.cinewall.app.utils.StoragePermissions
 
 class MainActivity : ComponentActivity() {
@@ -46,13 +43,15 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             RequestMediaPermissionsIfNeeded()
-            val configRepository = ConfigRepository(this.applicationContext)
 
-            val themeMode by configRepository.themeMode.get().collectAsStateWithLifecycle(null)
-            val themePalette by configRepository.themePalette.get().collectAsStateWithLifecycle(null)
-            val textSizeAlias by configRepository.textSize.get().collectAsStateWithLifecycle(null)
+            // 应用级 ViewModel：经 viewModel() 获取，跨 Activity 重建存活
+            val appViewModel: AppViewModel = viewModel()
+
+            val themeMode by appViewModel.themeMode.collectAsStateWithLifecycle()
+            val themePalette by appViewModel.themePalette.collectAsStateWithLifecycle()
+            val textSizeAlias by appViewModel.textSize.collectAsStateWithLifecycle()
             val textSize = ConfigLoader.CONF.ui.textSizes[textSizeAlias] ?: 1.0f
-            val completeOnboarding by configRepository.completeOnboarding.get().collectAsStateWithLifecycle(null)
+            val completeOnboarding by appViewModel.completeOnboarding.collectAsStateWithLifecycle()
 
             if (themeMode != null && themePalette != null && completeOnboarding != null) {
                 val mode = ThemeMode.entries.getOrElse(themeMode!!) { ThemeMode.DARK }
@@ -74,10 +73,11 @@ class MainActivity : ComponentActivity() {
                         SideEffect {
                             isThemeReady = true
                         }
-                        Application(
-                            LocalMediaRepository(applicationContext.applicationContext),
-                            ConfigRepository(applicationContext.applicationContext),
-                        )
+                        // 首次进入主页后按设置执行「启动后自动扫描 / 自动刮削」
+                        LaunchedEffect(completeOnboarding) {
+                            if (completeOnboarding == true) appViewModel.autoStartIfNeeded()
+                        }
+                        Application(appViewModel)
                     }
                 }
             } else {
@@ -105,26 +105,18 @@ private fun RequestMediaPermissionsIfNeeded() {
 }
 
 @Composable
-fun Application(
-    repository: MediaRepository,
-    configRepository: ConfigRepository,
-    configViewModel: ConfigViewModel = ConfigViewModel(configRepository, repository),
-) {
-    val allMedia by repository.getAllMedia().collectAsState(null)
-    val completeOnboarding by configRepository.completeOnboarding.get().collectAsStateWithLifecycle(false)
+fun Application(appViewModel: AppViewModel) {
+    val completeOnboarding by appViewModel.completeOnboarding.collectAsStateWithLifecycle(false)
 
-    if (!completeOnboarding) {
-        WelcomeScreen(configRepository)
+    if (completeOnboarding != true) {
+        WelcomeScreen(appViewModel.configRepository)
         return
     }
 
-    if (allMedia == null) {
+    val mediaReady by appViewModel.mediaReady.collectAsStateWithLifecycle()
+    if (!mediaReady) {
         LoadingPage()
         return
     }
-    CineWallNavHost(
-        mediaRepository = repository,
-        configRepository = configRepository,
-        configViewModel = configViewModel,
-    )
+    CineWallNavHost(appViewModel)
 }

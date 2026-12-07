@@ -39,7 +39,10 @@ import com.cinewall.app.ui.viewmodels.WelcomeViewModel
 fun WelcomeScreen(
     configRepository: ConfigRepository,
     modifier: Modifier = Modifier,
-    viewModel: WelcomeViewModel = WelcomeViewModel(configRepository),
+    viewModel: WelcomeViewModel =
+        androidx.lifecycle.viewmodel.compose.viewModel(
+            factory = WelcomeViewModel.factory(configRepository),
+        ),
 ) {
     Row(
         Modifier.fillMaxSize().background(
@@ -75,7 +78,7 @@ fun WelcomeScreen(
             Spacer(Modifier.weight(1f))
             Step("01", "授予文件访问权限", "Android TV 需要“所有文件访问权限”才能读取外接磁盘")
             Step("02", "添加媒体目录", "文件夹或整块磁盘都可以，支持多层子目录")
-            Step("03", "自动刮削与播放", "同名 NFO 与字幕会被识别，播放进度自动保存")
+            Step("03", "自动刮削与播放", "同名外挂字幕会自动加载，播放进度自动保存")
             Spacer(Modifier.weight(1f))
 
             DefaultBtn(

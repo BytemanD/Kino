@@ -20,16 +20,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -37,6 +34,8 @@ import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
@@ -45,9 +44,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.cinewall.app.model.MediaItem
 import com.cinewall.app.model.MediaType
-import com.cinewall.app.model.TvSeason
 import com.cinewall.app.repository.MediaRepository
-import com.cinewall.app.scanner.TvShowMatcher
 import com.cinewall.app.ui.components.DefaultBtn
 import com.cinewall.app.ui.components.Description
 import com.cinewall.app.ui.components.IconBtn
@@ -61,7 +58,6 @@ import com.cinewall.app.ui.components.tvTouchClick
 import com.cinewall.app.ui.theme.PosterPlaceholder
 import com.cinewall.app.ui.theme.RatingGold
 import com.cinewall.app.ui.viewmodels.DetailViewModel
-import kotlinx.coroutines.launch
 
 @Composable
 fun DetailScreen(
@@ -70,119 +66,82 @@ fun DetailScreen(
     onPlay: (MediaItem) -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
-    viewModel: DetailViewModel = DetailViewModel(repository),
+    viewModel: DetailViewModel = viewModel(factory = DetailViewModel.factory(repository, mediaId)),
 ) {
-    val scope = rememberCoroutineScope()
-    var item by remember { mutableStateOf<MediaItem?>(null) }
-    var selectedSeason by remember { mutableStateOf<Int?>(null) }
-    var status by remember { mutableStateOf("") }
-    val all by repository.getAllMedia().collectAsState(initial = emptyList())
-    // 从本地数据库获取每季总集数：seasonNumber -> episodeCount
-    val dbSeasonsState = repository.getTvSeasons(mediaId).collectAsState(initial = emptyList())
+    val state by viewModel.state.collectAsStateWithLifecycle()
 
-    LaunchedEffect(mediaId) {
-        item = repository.getItemById(mediaId)
-    }
-
-    val data = item
-    if (data == null) {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Text("加载中…", style = MaterialTheme.typography.titleLarge)
-        }
-        return
-    }
-
-    val episodes =
-        if (data.mediaType == MediaType.TV_SHOW) {
-            val showTitle = TvShowMatcher.showTitle(data.fileName)
-            all.filter {
-                it.mediaType == MediaType.TV_SHOW &&
-                    (TvShowMatcher.showTitle(it.fileName) == showTitle || it.displayTitle == showTitle)
-            }.sortedWith(compareBy({ it.seasonNumber }, { it.episodeNumber }))
-        } else {
-            emptyList()
+    when {
+        state.loading -> {
+            Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("加载中…", style = MaterialTheme.typography.titleLarge)
+            }
         }
 
-    val seasonNumbers = episodes.map { it.seasonNumber }.distinct().sorted()
-    val activeSeason = selectedSeason ?: seasonNumbers.firstOrNull()
-    val visibleEpisodes = if (activeSeason == null) episodes else episodes.filter { it.seasonNumber == activeSeason }
-    // 从数据库获取的每季集数：seasonNumber -> episodeCount
-    val seasonCountMap = dbSeasonsState.value.associateBy({ s: TvSeason -> s.session }, { s: TvSeason -> s.episode })
+        state.item == null -> {
+            Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("未找到该媒体", style = MaterialTheme.typography.titleLarge)
+            }
+        }
 
-    Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            DetailHero(
-                item = data,
-                viewModel,
-                onPlay = { onPlay(data) },
-                onScrape = {
-                    scope.launch {
-                        val result = repository.scrapeItem(data)
-                        item = result
-                    }
-                },
-                onBack = onNavigateBack,
-            )
+        else -> {
+            val data = state.item!!
+            Box(modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    DetailHero(
+                        item = data,
+                        onPlay = { onPlay(data) },
+                        onScrape = { viewModel.scrape() },
+                        onBack = onNavigateBack,
+                    )
 
-            if (data.mediaType == MediaType.TV_SHOW && episodes.isNotEmpty()) {
-                Spacer(Modifier.height(4.dp))
-                Column(modifier = Modifier.padding(horizontal = 56.dp)) {
-                    LabelText("共 ${episodes.size} 集")
-//                    Row(verticalAlignment = Alignment.CenterVertically) {
-// //                        HeadlineText("剧集")
-// //                        Spacer(Modifier.width(12.dp))
-//                    }
-                    Spacer(Modifier.height(14.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        seasonNumbers.forEach { season ->
-                            val localCount = episodes.count { it.seasonNumber == season }
-                            val tmdbCount = seasonCountMap[season] ?: 0
-                            val label =
-                                if (season > 0) {
-                                    "第 $season 季"
-                                } else {
-                                    "其他 $localCount"
-                                }
-                            val selectSeason = { selectedSeason = season }
-                            if (season == activeSeason) {
-                                Button(
-                                    onClick = selectSeason,
-                                    modifier = Modifier.tvTouchClick(selectSeason),
-                                ) {
-                                    Text(label)
-                                    Spacer(Modifier.width(4.dp))
-                                    if (tmdbCount > 0) {
-                                        StaticChip("$localCount/$tmdbCount", rounded = true)
+                    if (data.mediaType == MediaType.TV_SHOW && state.episodes.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Column(modifier = Modifier.padding(horizontal = 56.dp)) {
+                            LabelText("共 ${state.episodes.size} 集")
+                            Spacer(Modifier.height(14.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                state.seasonNumbers.forEach { season ->
+                                    val localCount = state.episodes.count { it.seasonNumber == season }
+                                    val tmdbCount = state.seasonCounts[season] ?: 0
+                                    val label =
+                                        if (season > 0) {
+                                            "第 $season 季"
+                                        } else {
+                                            "其他 $localCount"
+                                        }
+                                    val selectSeason = { viewModel.selectSeason(season) }
+                                    if (season == state.activeSeason) {
+                                        Button(
+                                            onClick = selectSeason,
+                                            modifier = Modifier.tvTouchClick(selectSeason),
+                                        ) {
+                                            Text(label)
+                                            Spacer(Modifier.width(4.dp))
+                                            if (tmdbCount > 0) {
+                                                StaticChip("$localCount/$tmdbCount", rounded = true)
+                                            }
+                                        }
+                                    } else {
+                                        OutlinedButton(
+                                            onClick = selectSeason,
+                                            modifier = Modifier.tvTouchClick(selectSeason),
+                                        ) { Text(label) }
                                     }
                                 }
-                            } else {
-                                OutlinedButton(
-                                    onClick = selectSeason,
-                                    modifier = Modifier.tvTouchClick(selectSeason),
-                                ) { Text(label) }
+                            }
+                            Spacer(Modifier.height(16.dp))
+                            state.visibleEpisodes.forEach { ep ->
+                                EpisodeRow(episode = ep, onClick = { onPlay(ep) })
+                                Spacer(Modifier.height(8.dp))
                             }
                         }
+                    } else {
+                        Spacer(Modifier.height(10.dp))
+                        FileInfoCard(item = data, modifier = Modifier.padding(horizontal = 56.dp))
                     }
-                    Spacer(Modifier.height(16.dp))
-                    visibleEpisodes.forEach { ep ->
-                        EpisodeRow(episode = ep, onClick = { onPlay(ep) })
-                        Spacer(Modifier.height(8.dp))
-                    }
+                    Spacer(Modifier.height(56.dp))
                 }
-            } else {
-                Spacer(Modifier.height(10.dp))
-                FileInfoCard(item = data, modifier = Modifier.padding(horizontal = 56.dp))
             }
-            Spacer(Modifier.height(56.dp))
-        }
-
-        if (status.isNotBlank()) {
-            Text(
-                text = status,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.secondary,
-                modifier = Modifier.align(Alignment.BottomStart).padding(start = 56.dp, bottom = 16.dp),
-            )
         }
     }
 }
@@ -190,15 +149,18 @@ fun DetailScreen(
 @Composable
 private fun DetailHero(
     item: MediaItem,
-    viewModel: DetailViewModel,
     onPlay: () -> Unit,
     onScrape: () -> Unit,
     onBack: () -> Unit,
 ) {
     val imageUrl = item.backdropPath.takeIf { it.isNotBlank() } ?: item.posterPath.takeIf { it.isNotBlank() }
-    val rootFocus = viewModel.rootFocus.collectAsState()
+    val playFocus = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) { withFrameNanos { rootFocus.value.requestFocus() } }
+    LaunchedEffect(Unit) {
+        // 延迟一帧再请求焦点，防止组件尚未完成组合导致焦点丢失
+        withFrameNanos { playFocus.requestFocus() }
+    }
+
     Box(modifier = Modifier.fillMaxWidth().height(460.dp)) {
         AsyncImage(
             model = imageUrl,
@@ -279,7 +241,7 @@ private fun DetailHero(
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     DefaultBtn(
                         onPlay,
-                        modifier = Modifier.focusRequester(viewModel.rootFocus.collectAsState().value),
+                        modifier = Modifier.focusRequester(playFocus),
                         label = "播放",
                         icon = Icons.Filled.PlayArrow,
                         bgColor = MaterialTheme.colorScheme.primary,
@@ -300,7 +262,6 @@ private fun EpisodeRow(
     episode: MediaItem,
     onClick: () -> Unit,
 ) {
-    val imageUrl = episode.backdropPath.takeIf { it.isNotBlank() } ?: episode.posterPath.takeIf { it.isNotBlank() }
     val code =
         if (episode.seasonNumber > 0 && episode.episodeNumber > 0) {
             "S${"%02d".format(episode.seasonNumber)}E${"%02d".format(episode.episodeNumber)}"
@@ -337,28 +298,6 @@ private fun FileInfoCard(
                     "时长" to formatDuration(item.durationMs),
                     "来源" to item.source,
                 ),
-        )
-    }
-}
-
-@Composable
-private fun InfoRow(
-    label: String,
-    value: String,
-) {
-    Row(modifier = Modifier.padding(bottom = 8.dp)) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(72.dp),
-        )
-        Text(
-            value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

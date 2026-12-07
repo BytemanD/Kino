@@ -29,28 +29,27 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.cinewall.app.model.GlobalSnackBar
-import com.cinewall.app.repository.ConfigRepository
-import com.cinewall.app.repository.MediaRepository
 import com.cinewall.app.ui.player.PlayerScreen
 import com.cinewall.app.ui.screen.DetailScreen
 import com.cinewall.app.ui.screen.HomeScreen
 import com.cinewall.app.ui.screen.LibraryScreen
 import com.cinewall.app.ui.screen.SettingsScreen
 import com.cinewall.app.ui.theme.CineWallTheme
+import com.cinewall.app.ui.viewmodels.AppViewModel
 import com.cinewall.app.ui.viewmodels.ConfigViewModel
+import com.cinewall.app.ui.viewmodels.activityViewModel
 
 @Composable
-fun CineWallNavHost(
-    mediaRepository: MediaRepository,
-    configRepository: ConfigRepository,
-    configViewModel: ConfigViewModel,
-) {
+fun CineWallNavHost(appViewModel: AppViewModel) {
     val navController = rememberNavController()
     val hostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     var lastExitPressAt by remember { mutableLongStateOf(0L) }
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
+
+    // 配置 ViewModel 用 Activity 作用域：设置页里的重新刮削等长任务不会因离开页面而中断
+    val configViewModel: ConfigViewModel = activityViewModel(factory = ConfigViewModel.factory(appViewModel))
 
     if (currentRoute == Routes.HOME) {
         BackHandler {
@@ -106,8 +105,7 @@ fun CineWallNavHost(
             ) {
                 composable(Routes.HOME) {
                     HomeScreen(
-                        repository = mediaRepository,
-                        configRepository = configRepository,
+                        appViewModel = appViewModel,
                         onOpenDetail = { item -> navController.navigate(Routes.detail(item.id)) },
                         onPlay = { item -> navController.navigate(Routes.player(item.id)) },
                         onNavigateToSetting = {
@@ -126,8 +124,7 @@ fun CineWallNavHost(
                 }
                 composable(Routes.LIBRARY) { entry ->
                     LibraryScreen(
-                        repository = mediaRepository,
-                        configRepository = configRepository,
+                        appViewModel = appViewModel,
                         initialKind = entry.arguments?.getString("kind") ?: "all",
                         onOpenDetail = { item -> navController.navigate(Routes.detail(item.id)) },
                         onNavigateToSetting = {
@@ -140,15 +137,14 @@ fun CineWallNavHost(
                 }
                 composable(Routes.SETTINGS) {
                     SettingsScreen(
-                        repository = mediaRepository,
-                        configRepository = configRepository,
+                        appViewModel = appViewModel,
                         viewModel = configViewModel,
                     )
                 }
                 composable(Routes.DETAIL) { entry ->
                     DetailScreen(
                         mediaId = entry.arguments?.getString("mediaId").orEmpty(),
-                        repository = mediaRepository,
+                        repository = appViewModel.mediaRepository,
                         onPlay = { item -> navController.navigate(Routes.player(item.id)) },
                         onNavigateBack = { navController.popBackStack() },
                     )
@@ -157,12 +153,11 @@ fun CineWallNavHost(
                     route = Routes.PLAYER,
                     arguments = listOf(navArgument("mediaId") { type = NavType.StringType }),
                 ) { entry ->
-
+                    // 播放器固定深色，避免明亮主题在视频周围产生白边
                     CineWallTheme(configViewModel, darkMode = true) {
                         PlayerScreen(
                             mediaId = entry.arguments?.getString("mediaId").orEmpty(),
-                            repository = mediaRepository,
-                            configRepository = configRepository,
+                            appViewModel = appViewModel,
                             onNavigateBack = { navController.popBackStack() },
                         )
                     }

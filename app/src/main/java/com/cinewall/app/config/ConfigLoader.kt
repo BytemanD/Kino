@@ -3,13 +3,15 @@ package com.cinewall.app.config
 import com.sksamuel.hoplite.ConfigLoaderBuilder
 import com.sksamuel.hoplite.addResourceSource
 
-/** 从 assets/application-default.yml 读取 CineWall 配置。
+/**
+ * 从 classpath 读取 Kino 配置。
  *
- * 配置文件位于项目根目录 application-default.yml（可参考 application.example.yml），
- * 构建时由 Gradle 复制到 src/main/assets/application-default.yml。该文件不提交到代码仓库。
+ * - `app/src/main/resources/application-default.yml`：随仓库提交的默认值。
+ * - `app/src/main/resources/application.yml`：本地私有文件（已被 .gitignore 忽略），
+ *   放 TMDb / 豆瓣 API Key，优先级高于默认值。
  *
- * Hoplite 原生支持 YAML，会根据扩展名 .yml 自动选择 YAML 解析器。
- * 若文件不存在或解析失败，返回空配置，刮削功能不可用但应用正常运行。
+ * Hoplite 按 .yml 扩展名自动选择 YAML 解析器；两个文件都是 resources 里的 classpath 资源，
+ * 不需要额外的 Gradle 复制任务。缺少 application.yml 时应用仍可浏览和播放，只是刮削不可用。
  */
 object ConfigLoader {
     val CONF: CineWallConfig by lazy {
@@ -19,31 +21,4 @@ object ConfigLoader {
             .build()
             .loadConfigOrThrow<CineWallConfig>()
     }
-
-//    private const val TAG = "CineWallConfig"
-//
-//    @Volatile
-//    private var cachedConfig: CineWallConfig? = null
-
-//    fun load(context: Context): CineWallConfig {
-//        cachedConfig?.let { return it }
-//
-//        val config = try {
-//            val assetStream = context.assets.open("application-default.yml")
-//            ConfigLoaderBuilder.default()
-//                .addPropertySource(PropertySource.stream(assetStream, "yml"))
-//                .build()
-//                .loadConfigOrThrow<CineWallConfig>()
-//        } catch (e: Exception) {
-//            Log.w(TAG, "Failed to load application-default.yml, scraping disabled: ${e.message}")
-//            CineWallConfig()
-//        }
-//
-//        cachedConfig = config
-//        return config
-//    }
-//
-//    fun clearCache() {
-//        cachedConfig = null
-//    }
 }

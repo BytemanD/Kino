@@ -5,15 +5,17 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.util.Log
 import androidx.core.content.edit
+import androidx.room.withTransaction
 import com.cinewall.app.config.ConfigLoader
 import com.cinewall.app.db.AppDatabase
 import com.cinewall.app.model.GlobalSnackBar
 import com.cinewall.app.model.MediaItem
 import com.cinewall.app.model.MediaType
 import com.cinewall.app.model.PlaybackProgress
-import com.cinewall.app.model.PlaybackSettings
+import com.cinewall.app.model.ScanProgress
 import com.cinewall.app.model.ScanResult
 import com.cinewall.app.model.TvSeason
+import com.cinewall.app.model.stringPrefsOption
 import com.cinewall.app.scanner.MediaScanner
 import com.cinewall.app.scraper.DoubanScraper
 import com.cinewall.app.scraper.FallbackScraper
@@ -30,18 +32,10 @@ import kotlinx.coroutines.withContext
 
 const val PREF_NAME = "cinewall_prefs"
 const val KEY_SCAN_FOLDERS = "scan_folders"
-const val KEY_TMDB_LANGUAGE = "tmdb_language"
-const val KEY_THEME_MODE = "theme_mode" // 0 system,1 light,2 dark
-const val KEY_THEME_PALETTE = "theme_palette"
-const val KEY_PLAYBACK_SETTINGS = "playback_settings"
 const val KEY_PLAYBACK_POSITION = "playback_position"
 const val KEY_PLAYBACK_DURATION = "playback_duration"
 const val KEY_PLAYBACK_LAST_PLAYED = "playback_last_played"
 const val KEY_PLAYBACK_COMPLETED = "playback_completed"
-
-const val KEY_autoScanAfterStarted = "autoScanAfterStarted"
-const val KEY_autoScrapAfterScan = "autoScrapAfterScan"
-const val KEY_POSTER_AUTO_SCROLL_DELAY = "autoScrollDelay"
 
 /** 本地实现：Room + SharedPreferences */
 class LocalMediaRepository(private val context: Context) : MediaRepository {
@@ -51,6 +45,15 @@ class LocalMediaRepository(private val context: Context) : MediaRepository {
     }
     private val scanner = MediaScanner(context)
     private val mediaSeasonDao = db.mediaSeasonDao()
+
+    // TMDb 元数据语言的唯一来源是 DataStore（设置页写入），与 ConfigRepository.tmdbLanguage 共用同一个 key
+    private val tmdbLanguageOption = context.settingsDataStore.stringPrefsOption("tmdb_language", "zh-CN")
+
+    // 同一语言的刮削器复用同一个实例：批量刮削同一部剧的多集时，
+    // 搜索 / 详情 / 季集数的请求结果都留在实例内，请求数不再按集数成倍增长。
+    private var scraperLanguage: String? = null
+    private var tmdbScraper: TmdbScraper? = null
+    private var doubanScraper: DoubanScraper? = null
 
     /** 播放进度变化通知；首页“最近播放”靠它刷新。 */
     private val _playbackChanges = MutableStateFlow(0L)
@@ -64,16 +67,16 @@ class LocalMediaRepository(private val context: Context) : MediaRepository {
 
     override fun getAllMedia(): Flow<List<MediaItem>> = db.mediaDao().getAll()
 
-    override fun getScrapedMedia(): Flow<List<MediaItem>> = db.mediaDao().getScraped()
-
-    override suspend fun count(): Int = db.mediaDao().count()
+    override suspend fun getAllMediaOnce(): List<MediaItem> = db.mediaDao().getAll().first()
 
     override suspend fun getItemById(id: String): MediaItem? = db.mediaDao().getById(id)
 
     override suspend fun clearMedia(): Unit =
         withContext(Dispatchers.IO) {
-            mediaSeasonDao.deleteAll()
-            db.mediaDao().deleteAll()
+            db.withTransaction {
+                mediaSeasonDao.deleteAll()
+                db.mediaDao().deleteAll()
+            }
             Log.i("CineWallMedia", "clearMedia: media_items and media_seasons cleared (folders untouched)")
         }
 
@@ -101,62 +104,6 @@ class LocalMediaRepository(private val context: Context) : MediaRepository {
                 context.contentResolver.releasePersistableUriPermission(parsed, read)
             }
         }
-    }
-
-    override fun saveTmdbLanguage(code: String) {
-        prefs.edit().putString(KEY_TMDB_LANGUAGE, code).apply()
-    }
-
-    override fun loadTmdbLanguage(): String = prefs.getString(KEY_TMDB_LANGUAGE, "zh-CN") ?: "zh-CN"
-
-    override fun saveThemeMode(mode: Int) {
-        prefs.edit { putInt(KEY_THEME_MODE, mode) }
-    }
-
-    override fun loadThemeMode(): Int = prefs.getInt(KEY_THEME_MODE, 0)
-
-    override fun saveThemePalette(id: String) {
-        prefs.edit().putString(KEY_THEME_PALETTE, id).apply()
-    }
-
-    override fun loadThemePalette(): String = prefs.getString(KEY_THEME_PALETTE, "classic") ?: "classic"
-
-    override fun loadPlaybackSettings(): PlaybackSettings =
-        PlaybackSettings(
-            autoSubtitle = prefs.getBoolean("${KEY_PLAYBACK_SETTINGS}_subtitle", true),
-            autoNext = prefs.getBoolean("${KEY_PLAYBACK_SETTINGS}_next", true),
-            rememberSpeed = prefs.getBoolean("${KEY_PLAYBACK_SETTINGS}_remember_speed", true),
-//        speed = prefs.getFloat("${KEY_PLAYBACK_SETTINGS}_speed", 1.0f),
-            longPressSpeed = prefs.getFloat("${KEY_PLAYBACK_SETTINGS}_long_press_speed", 2.0f),
-            seekStepSeconds = prefs.getInt("${KEY_PLAYBACK_SETTINGS}_seek_step", 10),
-            scaleMode = prefs.getString("${KEY_PLAYBACK_SETTINGS}_scale_mode", "FIT") ?: "FIT",
-            showCurrentTime = prefs.getBoolean("${KEY_PLAYBACK_SETTINGS}_show_time", true),
-            showProgressInfo = prefs.getBoolean("${KEY_PLAYBACK_SETTINGS}_show_progress", true),
-        )
-
-    override fun savePlaybackSettings(settings: PlaybackSettings) {
-        prefs.edit()
-            .putBoolean("${KEY_PLAYBACK_SETTINGS}_subtitle", settings.autoSubtitle)
-            .putBoolean("${KEY_PLAYBACK_SETTINGS}_next", settings.autoNext)
-            .putBoolean("${KEY_PLAYBACK_SETTINGS}_remember_speed", settings.rememberSpeed)
-//            .putFloat("${KEY_PLAYBACK_SETTINGS}_speed", settings.speed)
-            .putFloat("${KEY_PLAYBACK_SETTINGS}_long_press_speed", settings.longPressSpeed)
-            .putInt("${KEY_PLAYBACK_SETTINGS}_seek_step", settings.seekStepSeconds)
-            .putString("${KEY_PLAYBACK_SETTINGS}_scale_mode", settings.scaleMode)
-            .putBoolean("${KEY_PLAYBACK_SETTINGS}_show_time", settings.showCurrentTime)
-            .putBoolean("${KEY_PLAYBACK_SETTINGS}_show_progress", settings.showProgressInfo)
-            .apply()
-    }
-
-    override fun loadPlaybackPosition(mediaId: String): Long = prefs.getLong("${KEY_PLAYBACK_POSITION}_$mediaId", 0L)
-
-    override fun savePlaybackPosition(
-        mediaId: String,
-        positionMs: Long,
-    ) {
-        // 兼容旧调用：只更新位置，但顺带刷新“最近播放”时间。
-        val stored = loadPlaybackProgress(mediaId)
-        savePlaybackProgress(mediaId, positionMs, stored.durationMs)
     }
 
     override fun loadPlaybackProgress(mediaId: String): PlaybackProgress =
@@ -191,252 +138,187 @@ class LocalMediaRepository(private val context: Context) : MediaRepository {
 
     override fun observePlaybackChanges(): Flow<Long> = _playbackChanges.asStateFlow()
 
-    private fun currentScraper(): MetadataScraper = buildScraper()
-
     /** TMDb 优先，找不到 / 失败时自动用豆瓣，两者都没配置则用本地信息 */
-    private fun buildScraper(): MetadataScraper {
-        val tmdbKey = ConfigLoader.CONF.tmdb.apiKey
-        val tmdbLanguage = loadTmdbLanguage()
-        val douban = DoubanScraper(ConfigLoader.CONF.douban.apiKey.orEmpty())
+    private suspend fun currentScraper(): MetadataScraper {
+        val language = tmdbLanguageOption.get().first()
+        if (scraperLanguage != language) {
+            scraperLanguage = language
+            val tmdbKey = ConfigLoader.CONF.tmdb.apiKey
+            tmdbScraper = tmdbKey?.takeIf { it.isNotBlank() }?.let { TmdbScraper(it, language) }
+            doubanScraper = DoubanScraper(ConfigLoader.CONF.douban.apiKey.orEmpty())
+        }
+        val tmdb = tmdbScraper
+        val douban = doubanScraper ?: return LocalScraper
         return when {
-            !tmdbKey.isNullOrBlank() -> FallbackScraper(TmdbScraper(tmdbKey, tmdbLanguage), douban)
+            tmdb != null -> FallbackScraper(tmdb, douban)
             douban.isAvailable -> douban
             else -> LocalScraper
         }
     }
 
-    private var _scanning = false
-    private var _scraping = false
-    override val scanning: Boolean get() = _scanning
-    override val scraping: Boolean get() = _scraping
-
-    override suspend fun scanFolders(): ScanResult {
-        _scanning = true
-
-        val uris = loadScanFolders()
-
-        if (uris.isEmpty()) return ScanResult()
-
-        val allItems = mutableListOf<MediaItem>()
-        for (uriStr in uris) {
-            val uri = Uri.parse(uriStr)
-            val scanned =
-                when (uri.scheme) {
-                    // SAF 目录树：用 DocumentFile 遍历授权目录（Android 11+ 最可靠）
-                    "content" -> scanner.scanTreeUri(uri).ifEmpty { scanner.scanViaMediaStore(uri) }
-                    else -> realFileFromUri(uri)?.let { scanner.scanDirectory(it) } ?: emptyList()
-                }
-            allItems.addAll(scanned)
-        }
-
-        // 去重（按文件路径）
-        val distinct = allItems.distinctBy { it.filePath }
-
-        var newCount = 0
-        var removedCount = 0
-
+    override suspend fun scanFolders(onProgress: (ScanProgress) -> Unit): ScanResult =
         withContext(Dispatchers.IO) {
-            // 读取存量数据（含不可用记录），按 filePath 建立索引
-            val existing = db.mediaDao().getAllIncludeUnavailable().associateBy { it.filePath }
-            val scannedPaths = distinct.map { it.filePath }.toSet()
+            val uris = loadScanFolders()
+            if (uris.isEmpty()) return@withContext ScanResult()
 
-            // 1. 数据库中存在但本次扫描未命中的文件，标记为不可用（不物理删除，保留刮削数据）
-            val missingPaths = existing.keys.filter { it !in scannedPaths }
-            removedCount = missingPaths.size
-            if (missingPaths.isNotEmpty()) {
-                Log.d("CineWallScan", "mark unavailable: ${missingPaths.size} items")
-                db.mediaDao().updateAvailability(missingPaths, false)
-            }
-
-            // 2. 本次扫描到但数据库中已存在且标记为不可用：恢复为可用，保留原有刮削数据
-            val toRestore =
-                distinct.filter {
-                    it.filePath in existing && !existing[it.filePath]!!.isAvailable
+            // 目录遍历（SAF / 文件系统）与数据库写入全部在 IO 线程执行，大媒体库不会阻塞主线程。
+            val allItems = mutableListOf<MediaItem>()
+            uris.forEachIndexed { index, uriStr ->
+                val uri = Uri.parse(uriStr)
+                val report: (Int) -> Unit = { foundInFolder ->
+                    onProgress(ScanProgress(index, uris.size, allItems.size + foundInFolder))
                 }
-            if (toRestore.isNotEmpty()) {
-                Log.d("CineWallScan", "restore available: ${toRestore.size} items")
-                val restoreItems =
-                    toRestore.map { item ->
-                        val old = existing[item.filePath]!!
-                        item.copy(
-                            isAvailable = true,
-                            // 保留旧的刮削数据，避免重新刮削
-                            scraped = old.scraped,
-                            title = old.title,
-                            overview = old.overview,
-                            posterPath = old.posterPath,
-                            backdropPath = old.backdropPath,
-                            voteAverage = old.voteAverage,
-                            year = old.year,
-                            genres = old.genres,
-                            director = old.director,
-                            cast = old.cast,
-                            externalId = old.externalId,
-                            source = old.source,
-                            // 保留旧的扫描时间
-                            scannedAt = old.scannedAt,
-                        )
+                val scanned =
+                    when (uri.scheme) {
+                        // SAF 目录树：用 DocumentFile 遍历授权目录（Android 11+ 最可靠）
+                        "content" -> scanner.scanTreeUri(uri, report).ifEmpty { scanner.scanViaMediaStore(uri, report) }
+                        else -> realFileFromUri(uri)?.let { scanner.scanDirectory(it, report) } ?: emptyList()
                     }
-                db.mediaDao().insert(restoreItems)
+                allItems.addAll(scanned)
             }
 
-            // 3. 本次扫描到且数据库中完全不存在：插入新记录
-            val toInsert = distinct.filter { it.filePath !in existing }
-            newCount = toInsert.size
-            if (toInsert.isNotEmpty()) {
-                Log.d("CineWallScan", "insert new: ${toInsert.size} items")
-                db.mediaDao().insert(toInsert)
+            // 去重（按文件路径）
+            val distinct = allItems.distinctBy { it.filePath }
+
+            var newCount = 0
+            var restoredCount = 0
+            var removedCount = 0
+
+            // 三步更新放在同一个事务里：扫描被中断时数据库不会停在“只标记了不可用”的半截状态。
+            db.withTransaction {
+                // 读取存量数据（含不可用记录），按 filePath 建立索引
+                val existing = db.mediaDao().getAllIncludeUnavailable().associateBy { it.filePath }
+                val scannedPaths = distinct.map { it.filePath }.toSet()
+
+                // 1. 数据库中存在但本次扫描未命中的文件，标记为不可用（不物理删除，保留刮削数据）。
+                //    上次就已经不可用的不计入「本次移除」。
+                val missingPaths = existing.filter { it.value.isAvailable && it.key !in scannedPaths }.keys.toList()
+                removedCount = missingPaths.size
+                if (missingPaths.isNotEmpty()) {
+                    Log.d("CineWallScan", "mark unavailable: ${missingPaths.size} items")
+                    db.mediaDao().updateAvailability(missingPaths, false)
+                }
+
+                // 2. 本次扫描到但数据库中已存在且标记为不可用：恢复为可用，保留原有刮削数据
+                val toRestore = distinct.filter { it.filePath in existing && !existing[it.filePath]!!.isAvailable }
+                restoredCount = toRestore.size
+                if (toRestore.isNotEmpty()) {
+                    Log.d("CineWallScan", "restore available: ${toRestore.size} items")
+                    db.mediaDao().insert(toRestore.map { item -> item.keepScrapedDataOf(existing.getValue(item.filePath)) })
+                }
+
+                // 3. 本次扫描到且数据库中已存在且可用的条目：保持原记录不动，避免覆盖刮削结果
+
+                // 4. 本次扫描到且数据库中完全不存在：插入新记录
+                val toInsert = distinct.filter { it.filePath !in existing }
+                newCount = toInsert.size
+                if (toInsert.isNotEmpty()) {
+                    Log.d("CineWallScan", "insert new: ${toInsert.size} items")
+                    db.mediaDao().insert(toInsert)
+                }
             }
+
+            ScanResult(
+                totalFound = newCount,
+                restoredCount = restoredCount,
+                removedCount = removedCount,
+                movies = distinct.count { it.mediaType == MediaType.MOVIE },
+                shows = distinct.count { it.mediaType == MediaType.TV_SHOW },
+            )
         }
 
-        val movies = distinct.count { it.mediaType == MediaType.MOVIE }
-        val shows = distinct.count { it.mediaType == MediaType.TV_SHOW }
-        _scanning = false
-        return ScanResult(totalFound = newCount, movies = movies, shows = shows, removedCount = removedCount)
-    }
-
-    override suspend fun scrapeItem(item: MediaItem): MediaItem {
-        Log.d(
-            "CineWallScrape",
-            "scrapeItem start: id=${item.id} fileName=${item.fileName} title=${item.title} source=${item.source} scraped=${item.scraped}",
+    /** 用本次扫描到的新文件信息更新条目，但沿用旧记录的刮削结果和首次扫描时间 */
+    private fun MediaItem.keepScrapedDataOf(old: MediaItem): MediaItem =
+        copy(
+            isAvailable = true,
+            scraped = old.scraped,
+            title = old.title,
+            overview = old.overview,
+            posterPath = old.posterPath,
+            backdropPath = old.backdropPath,
+            voteAverage = old.voteAverage,
+            year = old.year,
+            genres = old.genres,
+            director = old.director,
+            cast = old.cast,
+            externalId = old.externalId,
+            source = old.source,
+            scannedAt = old.scannedAt,
         )
 
+    override suspend fun scrapeItem(item: MediaItem): MediaItem {
         val scraper = currentScraper()
         return withContext(Dispatchers.IO) {
             val scraped = scraper.scrape(item)
-            Log.d(
-                "CineWallScrape",
-                "scrapeItem result: id=${scraped.id} scraped=${scraped.scraped} source=${scraped.source} title=${scraped.title}",
-            )
             if (scraped.scraped) {
+                db.mediaDao().insert(scraped)
+                if (scraped.mediaType == MediaType.TV_SHOW && scraped.externalId > 0) saveSeasonCounts(scraped)
                 GlobalSnackBar.show("「${item.displayTitle}」 刮削完成")
+                scraped
             } else {
+                // 没有匹配结果时保留原有海报和简介，避免把已刮削好的条目清空
                 GlobalSnackBar.show("未找到匹配数据")
+                item
             }
-            db.mediaDao().insert(listOf(scraped))
-            // 保存每季集数信息到 media_seasons 表
-            if (scraped.mediaType == MediaType.TV_SHOW && scraped.externalId > 0) {
-                val seasonCounts = getTmdbSeasonCounts(scraped.externalId)
-                if (seasonCounts.isNotEmpty()) {
-                    mediaSeasonDao.deleteByMediaId(scraped.id)
-                    mediaSeasonDao.insert(
-                        seasonCounts.map { (seasonNum, epCount) ->
-                            TvSeason(
-                                id = java.util.UUID.randomUUID().toString(),
-                                mediaId = scraped.id,
-                                session = seasonNum,
-                                episode = epCount,
-                            )
-                        },
-                    )
-                }
-            }
-            scraped
         }
     }
 
     override suspend fun scrapeAllUnscraped(updateProgress: (Int) -> Unit): Int {
-        Log.d("CineWallScrape", "scrapeAllUnscraped start")
-        val scraper = currentScraper()
-
-        if (!scraper.isAvailable) return 0
-        _scraping = true
-        val result =
-            withContext(Dispatchers.IO) {
-                val unscraped = db.mediaDao().getUnscraped().first()
-                Log.d("CineWallScrape", "scrapeAllUnscraped: found ${unscraped.size} unscraped items")
-                unscraped.forEach { it ->
-                    Log.d("CineWallScrape", "  unscraped: id=${it.id} fileName=${it.fileName} title=${it.title}")
-                }
-                Log.i("APP", "start scrape all unscraped")
-                val scraped = scraper.scrapeAll(unscraped, updateProgress = updateProgress)
-                Log.d("CineWallScrape", "scrapeAllUnscraped: scraped ${scraped.size} items")
-                scraped.forEach { it ->
-                    Log.d("CineWallScrape", "  scraped result: id=${it.id} scraped=${it.scraped} source=${it.source} title=${it.title}")
-                }
-                db.mediaDao().insert(scraped)
-                // 保存每季集数信息
-                scraped.forEach { item ->
-                    if (item.mediaType == MediaType.TV_SHOW && item.externalId > 0) {
-                        val seasonCounts = getTmdbSeasonCounts(item.externalId)
-                        if (seasonCounts.isNotEmpty()) {
-                            mediaSeasonDao.deleteByMediaId(item.id)
-                            mediaSeasonDao.insert(
-                                seasonCounts.map { (seasonNum, epCount) ->
-                                    TvSeason(
-                                        id = java.util.UUID.randomUUID().toString(),
-                                        mediaId = item.id,
-                                        session = seasonNum,
-                                        episode = epCount,
-                                    )
-                                },
-                            )
-                        }
-                    }
-                }
-                scraped.size
-            }
-        _scraping = false
-        return result
-    }
-
-    override suspend fun scrapeAll(force: Boolean): Int {
-        Log.d("CineWallScrape", "scrapeAll start: force=$force")
         val scraper = currentScraper()
         if (!scraper.isAvailable) return 0
         return withContext(Dispatchers.IO) {
-            val items =
-                if (force) {
-                    db.mediaDao().getAll().first()
-                } else {
-                    db.mediaDao().getUnscraped().first()
-                }
-            Log.d("CineWallScrape", "scrapeAll: processing ${items.size} items (force=$force)")
-            items.forEach { it ->
-                Log.d(
-                    "CineWallScrape",
-                    "  item: id=${it.id} fileName=${it.fileName} title=${it.title} scraped=${it.scraped} source=${it.source}",
-                )
-            }
-            val scraped = scraper.scrapeAll(items)
-            Log.d("CineWallScrape", "scrapeAll: scraped ${scraped.size} items")
-            scraped.forEach { it ->
-                Log.d("CineWallScrape", "  scraped result: id=${it.id} scraped=${it.scraped} source=${it.source} title=${it.title}")
-            }
-            db.mediaDao().insert(scraped)
-            // 保存每季集数信息
-            scraped.forEach { item ->
-                if (item.mediaType == MediaType.TV_SHOW && item.externalId > 0) {
-                    val seasonCounts = getTmdbSeasonCounts(item.externalId)
-                    if (seasonCounts.isNotEmpty()) {
-                        mediaSeasonDao.deleteByMediaId(item.id)
-                        mediaSeasonDao.insert(
-                            seasonCounts.map { (seasonNum, epCount) ->
-                                TvSeason(
-                                    id = java.util.UUID.randomUUID().toString(),
-                                    mediaId = item.id,
-                                    session = seasonNum,
-                                    episode = epCount,
-                                )
-                            },
-                        )
-                    }
-                }
-            }
-            scraped.size
+            val unscraped = db.mediaDao().getUnscraped().first()
+            saveScraped(scraper.scrapeAll(unscraped, updateProgress))
         }
     }
 
-    override fun getTvSeasons(mediaId: String): Flow<List<TvSeason>> {
-        return mediaSeasonDao.getByMediaId(mediaId)
+    override suspend fun scrapeAll(
+        force: Boolean,
+        updateProgress: (Int) -> Unit,
+    ): Int {
+        val scraper = currentScraper()
+        if (!scraper.isAvailable) return 0
+        return withContext(Dispatchers.IO) {
+            val items = if (force) db.mediaDao().getAll().first() else db.mediaDao().getUnscraped().first()
+            Log.d("CineWallScrape", "scrapeAll: processing ${items.size} items (force=$force)")
+            saveScraped(scraper.scrapeAll(items, updateProgress))
+        }
     }
+
+    /**
+     * 只把刮削成功的结果写库。
+     * 断网、限流或没有匹配时刮削器会返回未命中的副本，直接写入会把已有海报和简介抹掉。
+     */
+    private suspend fun saveScraped(results: List<MediaItem>): Int {
+        val successful = results.filter { it.scraped }
+        if (successful.isNotEmpty()) db.mediaDao().insert(successful)
+        successful.filter { it.mediaType == MediaType.TV_SHOW && it.externalId > 0 }.forEach { saveSeasonCounts(it) }
+        return successful.size
+    }
+
+    /** 把每季集数写入 media_seasons 表（刮削器内已有缓存，不会重复请求 TMDb） */
+    private suspend fun saveSeasonCounts(item: MediaItem) {
+        val seasonCounts = getTmdbSeasonCounts(item.externalId)
+        if (seasonCounts.isNotEmpty()) {
+            mediaSeasonDao.deleteByMediaId(item.id)
+            mediaSeasonDao.insert(
+                seasonCounts.map { (seasonNum, epCount) ->
+                    TvSeason(
+                        id = java.util.UUID.randomUUID().toString(),
+                        mediaId = item.id,
+                        session = seasonNum,
+                        episode = epCount,
+                    )
+                },
+            )
+        }
+    }
+
+    override fun getTvSeasons(mediaId: String): Flow<List<TvSeason>> = mediaSeasonDao.getByMediaId(mediaId)
 
     override suspend fun getTmdbSeasonCounts(tmdbId: Int): Map<Int, Int> {
-        val tmdbKey = ConfigLoader.CONF.tmdb.apiKey
-        if (tmdbKey.isNullOrBlank()) return emptyMap()
-        return withContext(Dispatchers.IO) {
-            TmdbScraper(tmdbKey, loadTmdbLanguage()).getSeasonEpisodeCounts(tmdbId)
-        }
+        currentScraper()
+        return tmdbScraper?.getSeasonEpisodeCounts(tmdbId) ?: emptyMap()
     }
 
     /** 尝试将 SAF Uri 转为实际文件（仅部分可访问路径） */
@@ -448,13 +330,4 @@ class LocalMediaRepository(private val context: Context) : MediaRepository {
             null
         }
     }
-
-    override fun getAutoScanAfterStarted(): Boolean = prefs.getBoolean(KEY_autoScanAfterStarted, false)
-
-    override fun setAutoScanAfterStarted(value: Boolean) = prefs.edit().putBoolean(KEY_autoScanAfterStarted, value).apply()
-
-//    override fun getAutoScrollDelay(): Int =
-//        prefs.getInt(KEY_POSTER_AUTO_SCROLL_DELAY, 5000) ?: 5000
-//    override fun setAutoScrollDelay(value: Int) =
-//        prefs.edit().putInt(KEY_POSTER_AUTO_SCROLL_DELAY, value).apply()
 }

@@ -82,8 +82,6 @@ enum class ThemePalette(
     }
 }
 
-val color = Color(0xFFD9A441)
-
 /** 经典深色：电视场景常用的深背景 + 高对比焦点色 */
 val DarkTvColorScheme: ColorScheme =
     darkColorScheme(
@@ -264,20 +262,9 @@ fun Color.blend(
 }
 
 /** 海报/背景图上叠加文字时使用的固定色 */
-val ImageScrimStart = Color(0x3307080B)
-val ImageScrimEnd = Color(0xFF07080B)
 val PosterPlaceholder = Color(0xFF1E2027)
 val RatingGold = Color(0xFFF57C00)
 
-// #, #cb34db, #, #45db34
-// #3498db, #7734db, #db3498, #db7734, #98db34, #
-var COLOR_WARNING = Color(0xFFdb7734)
-var COLOR_INFO = Color(0xFF3498db)
-var COLOR_SUCCESS = Color(0xFF34db77)
-
-fun getThemeColorScheme(
-    palette: ThemePalette,
-    dark: Boolean,
-): ColorScheme {
-    return legacyThemeColorScheme(palette, dark)
-}
+val COLOR_WARNING = Color(0xFFDB7734)
+val COLOR_INFO = Color(0xFF3498DB)
+val COLOR_SUCCESS = Color(0xFF34DB77)

@@ -32,7 +32,8 @@ fun ChipGroup(
     label: String? = null,
     labelStyle: TextStyle = MaterialTheme.typography.titleMedium,
 ) {
-    var selected by remember { mutableIntStateOf(defaultSelected) }
+    // 外部 defaultSelected 变化时同步内部状态
+    var selected by remember(defaultSelected) { mutableIntStateOf(defaultSelected) }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),

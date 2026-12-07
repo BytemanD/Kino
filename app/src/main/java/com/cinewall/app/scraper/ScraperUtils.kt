@@ -57,6 +57,7 @@ internal object TitleMatcher {
     /**
      * 把文件名式标题清洗成可搜索的片名：
      * `Bloody.Smart.S01E05.Episode.5` → `Bloody Smart`
+     * `剧名 第2季` / `剧名第01集` → `剧名`
      */
     fun cleanSearchTitle(value: String): String {
         var result =
@@ -67,6 +68,8 @@ internal object TitleMatcher {
                 .replace(Regex("(?i)\\bS\\d{1,2}\\s*E\\d{1,3}\\b.*$"), "")
                 .replace(Regex("(?i)\\bSeason\\s*\\d+.*$"), "")
                 .replace(Regex("(?i)\\bEpisode\\s*\\d+.*$"), "")
+                .replace(Regex("第\\s*\\d{1,3}\\s*季.*$"), "")
+                .replace(Regex("第\\s*\\d{1,3}\\s*集.*$"), "")
                 .replace(Regex("(?i)\\b\\d{3,4}[pi]\\b.*$"), "")
         result = result.replace(Regex("\\s+"), " ").trim(' ', '-')
         return result

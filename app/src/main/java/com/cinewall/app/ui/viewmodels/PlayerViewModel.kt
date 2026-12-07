@@ -1,50 +1,54 @@
 package com.cinewall.app.ui.viewmodels
 
+import android.content.Context
+import android.media.AudioManager
+import android.provider.Settings
 import android.util.Log
+import android.view.KeyEvent
 import androidx.annotation.OptIn
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.focus.FocusRequester
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
 import androidx.media3.common.Player
-import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.ui.AspectRatioFrameLayout
 import com.cinewall.app.config.ConfigLoader
 import com.cinewall.app.model.MediaItem
 import com.cinewall.app.model.MediaType
 import com.cinewall.app.repository.ConfigRepository
 import com.cinewall.app.repository.MediaRepository
 import com.cinewall.app.scanner.TvShowMatcher
+import com.cinewall.app.ui.player.AdjustmentInfo
+import com.cinewall.app.ui.player.AdjustmentKind
 import com.cinewall.app.ui.player.EpisodeOption
 import com.cinewall.app.ui.player.PlayerController
 import com.cinewall.app.ui.player.TrackOption
+import com.cinewall.app.ui.player.formatTime
+import com.cinewall.app.utils.SubtitleFinder
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlin.collections.orEmpty
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.media3.common.MediaItem as ExoMediaItem
 
 @OptIn(UnstableApi::class)
-enum class ScaleMode(val label: String, val value: Int) {
-    FIT("适应画面", AspectRatioFrameLayout.RESIZE_MODE_FIT),
-    FILL("铺满屏幕", AspectRatioFrameLayout.RESIZE_MODE_FILL),
-    ZOOM("裁剪填充", AspectRatioFrameLayout.RESIZE_MODE_ZOOM),
+enum class ScaleMode(
+    val label: String,
+    val value: Int,
+) {
+    FIT("适应画面", androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT),
+    FILL("铺满屏幕", androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL),
+    ZOOM("裁剪填充", androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM),
     ;
 
     companion object {
@@ -52,27 +56,41 @@ enum class ScaleMode(val label: String, val value: Int) {
     }
 }
 
+/** 横向拖动时的 seek 预览（松手才真正跳转） */
+data class SeekPreview(
+    val targetMs: Long,
+    val deltaMs: Long,
+    val text: String,
+)
+
+/**
+ * 播放器 ViewModel：持有 PlayerController 与全部播放状态。
+ *
+ * - 播放器由 ViewModel 持有而不是 remember：跨 Activity 重建存活，
+ *   离开播放页（返回栈条目销毁）时 onCleared 统一释放。
+ * - 「开始播放」只由 mediaId 变化触发；刮削 / 扫描等数据刷新不会让正在播放的内容重播。
+ * - 遥控器按键、返回键、亮度音量、seek 计时等非绘制逻辑都在这里，界面只负责渲染。
+ */
 class PlayerViewModel(
-    val rep: ConfigRepository,
-    val mediaRepository: MediaRepository,
-    val controller: PlayerController,
-    var mediaId: String,
+    appContext: Context,
+    private val rep: ConfigRepository,
+    private val mediaRepository: MediaRepository,
+    initialMediaId: String,
 ) : ViewModel() {
+    private val appContext = appContext.applicationContext
+    val controller = PlayerController(appContext)
+
     val episodes = MutableStateFlow<List<MediaItem>>(emptyList())
 
     private val _toastMessage = MutableStateFlow("")
     val toastMessage = _toastMessage.asStateFlow()
 
-    fun cleanToastMessage() {
-        _toastMessage.value = ""
-    }
-
-    private val _rootFocus = MutableStateFlow(FocusRequester())
+    private val _rootFocus = MutableStateFlow(androidx.compose.ui.focus.FocusRequester())
     val rootFocus = _rootFocus.asStateFlow()
 
-    private val _controlFocus = MutableStateFlow(FocusRequester())
+    private val _controlFocus = MutableStateFlow(androidx.compose.ui.focus.FocusRequester())
     val controlFocus = _controlFocus.asStateFlow()
-    private val _menuFocus = MutableStateFlow(FocusRequester())
+    private val _menuFocus = MutableStateFlow(androidx.compose.ui.focus.FocusRequester())
     val menuFocus = _menuFocus.asStateFlow()
 
     private val _isPlaying = MutableStateFlow(false)
@@ -107,7 +125,6 @@ class PlayerViewModel(
     fun closePanel() {
         _showPanel.value = false
         rootFocus.value.requestFocus()
-        setExitPlayer(false)
         setCloseControlJustNow(false)
     }
 
@@ -116,13 +133,8 @@ class PlayerViewModel(
         noteControlInteraction()
     }
 
-    private val _exitPlayer = MutableStateFlow(false)
-    val exitPlayer = _exitPlayer.asStateFlow()
     private val _closeControlJustNow = MutableStateFlow(false)
     val closeControlJustNow = _closeControlJustNow.asStateFlow()
-    fun setExitPlayer(v: Boolean) {
-        _exitPlayer.value = v
-    }
 
     fun setCloseControlJustNow(v: Boolean) {
         _closeControlJustNow.value = v
@@ -132,7 +144,6 @@ class PlayerViewModel(
         _showControl.value = false
         controlFocus.value.freeFocus()
         rootFocus.value.requestFocus()
-        setExitPlayer(false)
         setCloseControlJustNow(closeJustNow)
     }
 
@@ -154,19 +165,20 @@ class PlayerViewModel(
         }
     }
 
-
-    private val _currentMedia: MutableStateFlow<MediaItem?> = MutableStateFlow(null)
+    private val _currentMedia = MutableStateFlow<MediaItem?>(null)
     val currentMedia = _currentMedia.asStateFlow()
 
-    private val _episodeOptions: MutableStateFlow<List<EpisodeOption>> =
-        MutableStateFlow(emptyList())
+    private val _episodeOptions = MutableStateFlow<List<EpisodeOption>>(emptyList())
     val episodeOptions = _episodeOptions.asStateFlow()
 
     private val _episodePickerVisible = MutableStateFlow(false)
     val episodePickerVisible = _episodePickerVisible.asStateFlow()
 
+    /** 当前要播放的媒体 id；换集 = 改这个值，由 init 里的收集器驱动加载与播放 */
+    private val _mediaId = MutableStateFlow(initialMediaId)
+
     private val currentEpisodeIndex: Int
-        get() = episodes.value.indexOfFirst { it.id == mediaId }
+        get() = episodes.value.indexOfFirst { it.id == _mediaId.value }
 
     val previousEpisodeId: String?
         get() = currentEpisodeIndex.takeIf { it > 0 }?.let { episodes.value[it - 1].id }
@@ -175,14 +187,12 @@ class PlayerViewModel(
         get() = currentEpisodeIndex.takeIf { it >= 0 }?.let { episodes.value.getOrNull(it + 1)?.id }
 
     fun switchToEpisode(id: String) {
-        if (id == mediaId) {
+        if (id == _mediaId.value) {
             _episodePickerVisible.value = false
             return
         }
-        val target = episodes.value.firstOrNull { it.id == id } ?: return
-        mediaId = target.id
-        _currentMedia.value = target
-        _episodeOptions.value = buildEpisodeOptions(target.id)
+        if (episodes.value.none { it.id == id }) return
+        _mediaId.value = id
         _episodePickerVisible.value = false
     }
 
@@ -190,7 +200,7 @@ class PlayerViewModel(
         noteControlInteraction()
         val id = previousEpisodeId
         if (id == null) {
-            _toastMessage.value = "没有上一集了"
+            showToast("没有上一集了")
             return
         }
         switchToEpisode(id)
@@ -200,7 +210,7 @@ class PlayerViewModel(
         noteControlInteraction()
         val id = nextEpisodeId
         if (id == null) {
-            _toastMessage.value = "没有下一集了"
+            showToast("没有下一集了")
             return
         }
         switchToEpisode(id)
@@ -213,7 +223,7 @@ class PlayerViewModel(
 
     fun openEpisodePicker() {
         if (episodes.value.isEmpty()) {
-            _toastMessage.value = "当前没有可切换的剧集"
+            showToast("当前没有可切换的剧集")
             return
         }
         _showPanel.value = false
@@ -224,7 +234,6 @@ class PlayerViewModel(
     fun closeEpisodePicker() {
         _episodePickerVisible.value = false
         controlFocus.value.requestFocus()
-        setExitPlayer(false)
     }
 
     private fun buildEpisodeOptions(currentId: String): List<EpisodeOption> =
@@ -257,7 +266,10 @@ class PlayerViewModel(
 
     private var lastSavedPosition = 0L
 
-    fun saveCurrentProgress(positionMs: Long = controller.position, durationMs: Long = controller.duration) {
+    fun saveCurrentProgress(
+        positionMs: Long = controller.position,
+        durationMs: Long = controller.duration,
+    ) {
         val id = currentMedia.value?.id ?: return
         if (positionMs <= 0L && durationMs <= 0L) return
         viewModelScope.launch {
@@ -274,57 +286,69 @@ class PlayerViewModel(
             saveCurrentProgress(pos, dur)
         }
     }
+
+    // —— 前后台切换：保存进度并暂停，回到前台时如果之前在播就继续 ——
+
+    private var resumeOnStart = false
+
+    fun onStopOrDispose() {
+        persistProgressIfNeeded(force = true)
+        // 只记住「正在播放」这一事实；用户手动暂停的，回到前台保持暂停
+        resumeOnStart = resumeOnStart || controller.player.playWhenReady
+        controller.pause()
+    }
+
+    fun onStart() {
+        if (!resumeOnStart) return
+        resumeOnStart = false
+        controller.player.play()
+    }
+
     val playerSpeeds = ConfigLoader.CONF.player.speeds
     val playerLongPressSpeeds = ConfigLoader.CONF.player.longPressSpeeds
-    private val _playerSpeed = MutableStateFlow(rep.playbackSpeed.default)
+    private val _playerSpeed = MutableStateFlow(ConfigLoader.CONF.player.playSpeed)
     private val _longPressSpeed = MutableStateFlow(rep.playbackLongPressSpeed.default)
     val playerSpeed = _playerSpeed.asStateFlow()
     val playerLongPressSpeed = _longPressSpeed.asStateFlow()
-    private var speedLoaded = false
+    private val _playerScale = MutableStateFlow(ScaleMode.FIT)
+    val playerScale = _playerScale.asStateFlow()
+    private var playbackPrefsLoaded = false
 
     /**
-     * 读取 DataStore 里实际保存的速度。
+     * 一次性读取 DataStore 里持久化的播放偏好（速度 / 长按倍速 / 画面比例）。
      *
-     * [rep.playbackSpeed] 是异步 Flow，不能直接用默认值初始化播放器；
-     * 否则首次进入时 DataStore 还没发出数据，播放器会先按 1.0x prepare。
-     * 只在 ViewModel 生命周期内读取一次，切集时继续沿用当前速度。
+     * DataStore 是异步 Flow，不能直接用默认值初始化播放器；否则首次进入时
+     * 数据还没发出，播放器会先按 1.0x prepare。只在 ViewModel 生命周期内读取一次。
      */
-    suspend fun loadPersistedSpeed(): Float {
-        if (speedLoaded) return _playerSpeed.value
-        val speed = rep.playbackSpeed.get().first()
-        _playerSpeed.value = speed
+    private suspend fun loadPlaybackPrefs() {
+        if (playbackPrefsLoaded) return
+        playbackPrefsLoaded = true
+        _playerSpeed.value = rep.playbackSpeed.get().first()
         _longPressSpeed.value = rep.playbackLongPressSpeed.get().first()
-
-//        seekStep.value =
-        speedLoaded = true
-        Log.i("PlayerViewModel", "load persisted speed: $speed")
-        return speed
+        _playerScale.value = ScaleMode.from(rep.playbackScaleMode.get().first())
+        Log.i(
+            "PlayerViewModel",
+            "load playback prefs: speed=${_playerSpeed.value}, longPress=${_longPressSpeed.value}, scale=${_playerScale.value}",
+        )
     }
 
     fun setSpeed(speed: Float) {
-        Log.i("PlayerViewModel", "set speed: $speed")
         _playerSpeed.value = speed
         controller.setSpeed(speed)
-        _toastMessage.value = "播放速度: ${speed}x"
-        Log.i("PlayerViewModel", "playbackRememberSpeed.value: ${playbackRememberSpeed.value}")
+        showToast("播放速度: ${speed}x")
         if (playbackRememberSpeed.value) {
-            viewModelScope.launch {
-                Log.i("PlayerViewModel", "rep.playbackSpeed.set: $speed")
-                rep.playbackSpeed.set(speed)
-            }
+            viewModelScope.launch { rep.playbackSpeed.set(speed) }
         }
     }
 
     fun setTempSpeed() {
-        Log.i("PlayerViewModel", "setTempSpeed: ${playerLongPressSpeed.value}")
         controller.setSpeed(playerLongPressSpeed.value)
-        _toastMessage.value = "播放速度: ${playerLongPressSpeed.value}x"
+        showToast("播放速度: ${playerLongPressSpeed.value}x")
     }
 
     fun unsetTempSpeed() {
-        Log.i("PlayerViewModel", "unsetTempSpeed: ${playerSpeed.value}")
         controller.setSpeed(playerSpeed.value)
-        _toastMessage.value = "播放速度: ${playerSpeed.value}x"
+        showToast("播放速度: ${playerSpeed.value}x")
     }
 
     fun cycleSpeed() {
@@ -337,14 +361,11 @@ class PlayerViewModel(
     }
 
     val scaleModes = ScaleMode.entries
-    private val _playerScale = MutableStateFlow(ScaleMode.FIT)
-    val playerScale = _playerScale.asStateFlow()
 
     fun setScale(mode: ScaleMode) {
-        Log.i("PlayerViewModel", "set scale: $mode")
         _playerScale.value = mode
-//        controller.setScaleMode(mode)
-        _toastMessage.value = "画面: ${mode.label}"
+        showToast("画面: ${mode.label}")
+        viewModelScope.launch { rep.playbackScaleMode.set(mode.name) }
     }
 
     fun cycleScale() {
@@ -360,19 +381,13 @@ class PlayerViewModel(
 
     fun handleDoubleTap(fraction: Float) {
         when {
-            fraction < 0.35f -> {
-                seek(-seekStep.value * 1000L)
-            }
-
-            fraction > 0.65f -> {
-                seek(seekStep.value * 1000L)
-            }
-
-            else -> {
-                controller.playPause()
-            }
+            fraction < 0.35f -> seek(-seekStep.value * 1000L)
+            fraction > 0.65f -> seek(seekStep.value * 1000L)
+            else -> controller.playPause()
         }
     }
+
+    // —— 字幕 / 音轨 ——
 
     private val _textTracks = MutableStateFlow<List<TrackOption>>(emptyList())
     val textTracks = _textTracks.asStateFlow()
@@ -382,23 +397,20 @@ class PlayerViewModel(
 
     /** 从 ExoPlayer 当前轨道重新读取字幕 / 音轨列表和选中状态。 */
     fun refreshTracks() {
-        val text = controller.trackOptions(C.TRACK_TYPE_TEXT)
-        val audio = controller.trackOptions(C.TRACK_TYPE_AUDIO)
-        _textTracks.value = text
-        _audioTracks.value = audio
-        Log.i("PlayerViewModel", "refreshTracks: text=${text.size}, audio=${audio.size}")
+        _textTracks.value = controller.trackOptions(C.TRACK_TYPE_TEXT)
+        _audioTracks.value = controller.trackOptions(C.TRACK_TYPE_AUDIO)
     }
 
     fun selectTextTrack(option: TrackOption) {
         controller.selectTrack(C.TRACK_TYPE_TEXT, option)
         refreshTracks()
-        _toastMessage.value = "字幕：${option.label}"
+        showToast("字幕：${option.label}")
     }
 
     fun selectAudioTrack(option: TrackOption) {
         controller.selectTrack(C.TRACK_TYPE_AUDIO, option)
         refreshTracks()
-        _toastMessage.value = "音轨：${option.label}"
+        showToast("音轨：${option.label}")
     }
 
     private val playerListener =
@@ -411,31 +423,26 @@ class PlayerViewModel(
                 refreshTracks()
             }
 
-            override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
+            override fun onTrackSelectionParametersChanged(parameters: androidx.media3.common.TrackSelectionParameters) {
                 refreshTracks()
             }
         }
+
     private val _mediaTitle = MutableStateFlow("")
-    val mediaTitle = _mediaTitle.asStateFlow();
+    val mediaTitle = _mediaTitle.asStateFlow()
     private val _loaded = MutableStateFlow(false)
     val loaded = _loaded.asStateFlow()
 
-    private val _allMedia = mediaRepository.getAllMedia().stateIn(
-        viewModelScope, SharingStarted.Eagerly, emptyList()
-    )
-
     override fun onCleared() {
+        persistProgressIfNeeded(force = true)
+        controller.release()
         super.onCleared()
-        controller.player.removeListener(playerListener)
     }
 
     fun setLongPressSpeed(speed: Float) {
-        Log.i("PlayerViewModel", "setLongPressSpeed: $speed")
         _longPressSpeed.value = speed
-        _toastMessage.value = "长按播放速度: ${speed}x"
-        viewModelScope.launch {
-            rep.playbackLongPressSpeed.set(speed)
-        }
+        showToast("长按播放速度: ${speed}x")
+        viewModelScope.launch { rep.playbackLongPressSpeed.set(speed) }
     }
 
     val showCurrentTime =
@@ -468,18 +475,10 @@ class PlayerViewModel(
         )
 
     fun seek(deltaMs: Long) {
-        if (deltaMs == 0L) {
-            return
-        }
+        if (deltaMs == 0L) return
         noteControlInteraction()
-        val currentPosition = controller.player.currentPosition
-        controller.player.seekTo(currentPosition + deltaMs)
-
-        if (deltaMs < 0) {
-            _toastMessage.value = "« ${seekStep.value}s"
-        } else {
-            _toastMessage.value = "${seekStep.value}s »"
-        }
+        controller.player.seekTo(controller.player.currentPosition + deltaMs)
+        showToast(if (deltaMs < 0) "« ${seekStep.value}s" else "${seekStep.value}s »")
     }
 
     fun setSeekStep(step: Int) {
@@ -498,60 +497,272 @@ class PlayerViewModel(
         rep.autoSubtitle.get().stateIn(
             viewModelScope,
             SharingStarted.Eagerly,
-            ConfigLoader.CONF.player.autoSubtitle,
+            rep.autoSubtitle.default,
         )
 
     fun setAutoSubtitle(value: Boolean) {
         viewModelScope.launch { rep.autoSubtitle.set(value) }
     }
 
-    fun refreshEpisodesOptions() {
-        Log.i("PlayerViewModel", "refresh episodes")
-        if (currentMedia.value == null || currentMedia.value!!.mediaType != MediaType.TV_SHOW) {
-            return
-        }
-        _episodeOptions.value = emptyList()
-        _episodeOptions.value = buildEpisodeOptions(mediaId)
+    // —— 亮度 / 音量 ——
+    // 手势与面板共用；数值由 ViewModel 持有，换集重建界面时不会丢失。
+
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val maxVolume = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 0
+
+    /** 0f..1f 的屏幕亮度；null 表示跟随系统 */
+    private val _brightness = MutableStateFlow<Float?>(null)
+    val brightness: StateFlow<Float?> = _brightness.asStateFlow()
+
+    private val _volume = MutableStateFlow(currentVolume())
+    val volume: StateFlow<Float> = _volume.asStateFlow()
+
+    private val _adjustment = MutableStateFlow<AdjustmentInfo?>(null)
+    val adjustment: StateFlow<AdjustmentInfo?> = _adjustment.asStateFlow()
+
+    private var adjustmentJob: Job? = null
+
+    fun changeBrightness(delta: Float) {
+        val next = ((_brightness.value ?: systemBrightness()) + delta).coerceIn(0.05f, 1f)
+        _brightness.value = next
+        showAdjustment(AdjustmentKind.BRIGHTNESS, next)
     }
 
-    suspend fun startPlay() {
-        val media = currentMedia.value ?: return
+    fun changeVolume(delta: Float) {
+        val manager = audioManager ?: return
+        if (maxVolume <= 0) return
+        val next = (_volume.value + delta).coerceIn(0f, 1f)
+        _volume.value = next
+        runCatching {
+            manager.setStreamVolume(
+                AudioManager.STREAM_MUSIC,
+                (next * maxVolume).roundToInt(),
+                0,
+            )
+        }
+        showAdjustment(AdjustmentKind.VOLUME, next)
+    }
+
+    private fun showAdjustment(
+        kind: AdjustmentKind,
+        level: Float,
+    ) {
+        _adjustment.value = AdjustmentInfo(kind, level)
+        adjustmentJob?.cancel()
+        adjustmentJob =
+            viewModelScope.launch {
+                delay(900.milliseconds)
+                _adjustment.value = null
+            }
+    }
+
+    private fun currentVolume(): Float {
+        if (maxVolume <= 0 || audioManager == null) return 0.5f
+        val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        return (current.toFloat() / maxVolume).coerceIn(0f, 1f)
+    }
+
+    /** 系统亮度（0f..1f）；读不到时按 50% 处理 */
+    fun systemBrightness(): Float {
+        val value =
+            runCatching {
+                Settings.System.getInt(appContext.contentResolver, Settings.System.SCREEN_BRIGHTNESS)
+            }.getOrNull() ?: 128
+        return (value / 255f).coerceIn(0.05f, 1f)
+    }
+
+    // —— Seek 预览（横向拖动） ——
+
+    private val _seekPreview = MutableStateFlow<SeekPreview?>(null)
+    val seekPreview: StateFlow<SeekPreview?> = _seekPreview.asStateFlow()
+
+    private var seekBase: Long? = null
+
+    fun startSeekPreview() {
+        seekBase = controller.position
+        _seekPreview.value = null
+        openControl()
+    }
+
+    fun previewSeek(deltaMs: Long) {
+        val base = seekBase ?: controller.position.also { seekBase = it }
+        val total = controller.duration
+        val target = (base + deltaMs).coerceIn(0L, total.takeIf { it > 0 } ?: Long.MAX_VALUE)
+        _seekPreview.value =
+            SeekPreview(
+                targetMs = target,
+                deltaMs = deltaMs,
+                text =
+                    "${if (deltaMs >= 0) "前进" else "后退"} ${formatTime(abs(deltaMs))}" +
+                        "  →  ${formatTime(target)} / ${formatTime(total)}",
+            )
+        openControl()
+    }
+
+    fun endSeekPreview() {
+        _seekPreview.value?.let { controller.seekTo(it.targetMs) }
+        _seekPreview.value = null
+        seekBase = null
+    }
+
+    // —— 遥控器按键 ——
+
+    private var seekRepeatJob: Job? = null
+
+    /**
+     * 播放页唯一的按键入口，返回 true 表示事件已消费。
+     * 左右键按下后连续 seek（长按），其余按键只在抬起时处理，避免长按重复触发。
+     * 返回键不在这里处理，统一交给界面层的返回回调 [onBackPressed]。
+     */
+    fun onKeyEvent(
+        keyCode: Int,
+        isDown: Boolean,
+    ): Boolean {
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> return onSeekKey(forward = true, isDown)
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> return onSeekKey(forward = false, isDown)
+        }
+        // 其他按键只在抬起时处理
+        if (isDown) return false
+        if (_showControl.value) noteControlInteraction()
+        // 剧集选择弹层打开时，方向键交给弹层自己做焦点移动
+        if (_episodePickerVisible.value) return false
+        return when (keyCode) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_DPAD_CENTER -> {
+                controller.playPause()
+                true
+            }
+
+            KeyEvent.KEYCODE_MENU -> {
+                togglePanel()
+                true
+            }
+
+            KeyEvent.KEYCODE_DPAD_DOWN -> {
+                if (_showPanel.value) return false
+                // 控制条刚刚自动关闭时不要又打开一次
+                if (!_closeControlJustNow.value) toggleControl()
+                setCloseControlJustNow(false)
+                true
+            }
+
+            else -> false
+        }
+    }
+
+    private fun onSeekKey(
+        forward: Boolean,
+        isDown: Boolean,
+    ): Boolean {
+        val overlayVisible = _showPanel.value || _showControl.value || _episodePickerVisible.value
+        if (overlayVisible) {
+            if (!isDown) stopSeekRepeat()
+            return false
+        }
+        val delta = (if (forward) 1 else -1) * seekStep.value * 1000L
+        if (isDown) {
+            startSeekRepeat(delta)
+        } else {
+            stopSeekRepeat()
+        }
+        return true
+    }
+
+    private fun startSeekRepeat(deltaMs: Long) {
+        if (seekRepeatJob != null) return
+        seek(deltaMs)
+        seekRepeatJob =
+            viewModelScope.launch {
+                delay(450.milliseconds) // 先判定为长按
+                while (isActive) {
+                    seek(deltaMs)
+                    delay(220.milliseconds)
+                }
+            }
+    }
+
+    private fun stopSeekRepeat() {
+        seekRepeatJob?.cancel()
+        seekRepeatJob = null
+    }
+
+    private var lastBackPressAt = 0L
+
+    /**
+     * 返回键 / 返回手势：先关弹层，再关控制条，之后连按两次退出播放。
+     * 返回 true 表示已消费（继续留在播放页），false 表示应退出播放。
+     */
+    fun onBackPressed(): Boolean {
+        if (_episodePickerVisible.value) {
+            closeEpisodePicker()
+            openControl()
+            return true
+        }
+        if (_showPanel.value) {
+            closePanel()
+            return true
+        }
+        if (_showControl.value) {
+            closeControl()
+            return true
+        }
+        val now = System.currentTimeMillis()
+        if (now - lastBackPressAt < EXIT_CONFIRM_WINDOW_MS) {
+            lastBackPressAt = 0L
+            return false
+        }
+        lastBackPressAt = now
+        showToast("再按一次退出播放")
+        return true
+    }
+
+    // —— 播放准备 ——
+
+    private suspend fun rebuildEpisodes() {
+        val current = _currentMedia.value
+        if (current == null || current.mediaType != MediaType.TV_SHOW) {
+            episodes.value = emptyList()
+            return
+        }
+        val showTitle = TvShowMatcher.showTitle(current.fileName)
+        episodes.value =
+            mediaRepository.getAllMediaOnce()
+                .filter { it.mediaType == MediaType.TV_SHOW && TvShowMatcher.showTitle(it.fileName) == showTitle }
+                .sortedWith(compareBy<MediaItem> { it.seasonNumber }.thenBy { it.episodeNumber })
+    }
+
+    private suspend fun startPlay(media: MediaItem) {
         val builder = ExoMediaItem.Builder().setUri(media.filePath)
+        // 自动挂载与视频同名的同目录外挂字幕（设置可关）
+        if (autoSubtitle.value) {
+            SubtitleFinder.find(appContext, media.filePath, media.fileName)?.let { subtitle ->
+                builder.setSubtitleConfigurations(
+                    listOf(
+                        ExoMediaItem.SubtitleConfiguration.Builder(subtitle.uri)
+                            .setMimeType(subtitle.mimeType)
+                            .setLabel(PlayerController.EXTERNAL_SUBTITLE_LABEL)
+                            .build(),
+                    ),
+                )
+                Log.i("PlayerViewModel", "attach subtitle: ${subtitle.uri}")
+            }
+        }
         val progress = mediaRepository.loadPlaybackProgress(media.id)
         val initialPositionMs = if (progress.completed) 0L else progress.positionMs
-        val speed = loadPersistedSpeed()
+        loadPlaybackPrefs()
         lastSavedPosition = initialPositionMs
-        Log.i("PlayerViewModel", "controller prepare")
-        controller.prepare(
-            builder.build(),
-            speed,
-            playerScale.value,
-            initialPositionMs,
-        )
+        Log.i("PlayerViewModel", "controller prepare: ${media.fileName} at $initialPositionMs")
+        controller.prepare(builder.build(), playerSpeed.value, initialPositionMs)
         // 先记一次“最近播放”，即使马上退出也能出现在首页。
         saveCurrentProgress(initialPositionMs, progress.durationMs)
     }
 
-    fun getMediaTitle(): String {
-        return _currentMedia.value?.displayTitle ?: ""
+    private fun showToast(message: String) {
+        _toastMessage.value = message
     }
 
-    fun refreshEpisodes() {
-        Log.i("XXXX", "refreshEpisodes  11111")
-
-        if (_currentMedia.value?.mediaType != MediaType.TV_SHOW) {
-            episodes.value = emptyList()
-            return
-        }
-        Log.i("XXXX", "refreshEpisodes 22222222")
-
-        val showTitle = TvShowMatcher.showTitle(_currentMedia.value!!.fileName)
-        episodes.value = _allMedia.value.filter {
-            it.mediaType == MediaType.TV_SHOW && TvShowMatcher.showTitle(it.fileName) == showTitle
-        }.sortedWith(compareBy<MediaItem> { it.seasonNumber }
-            .thenBy { it.episodeNumber }
-        )
-        Log.i("XXXX", "refreshEpisodes 333333333 : ${episodes.value.size}")
+    fun cleanToastMessage() {
+        _toastMessage.value = ""
     }
 
     init {
@@ -567,48 +778,49 @@ class PlayerViewModel(
         viewModelScope.launch {
             playbackRememberSpeed.collect { controller.rememberSpeed = it }
         }
+        // 当前集变化（首次进入 / 手动换集 / 自动连播）→ 拉取条目并开始播放。
+        // 只依赖 mediaId：刮削或扫描带来的数据刷新不会触发重播。
         viewModelScope.launch {
-            _allMedia.collect {
-                Log.i("PlayerViewModel", "_allMedia: ${_allMedia.value.size}")
-                _currentMedia.value = _allMedia.value.firstOrNull { it.id == mediaId }
-                Log.i("PlayerViewModel", "_currentMedia: ${_currentMedia.value}, ${mediaId}")
-                refreshEpisodes()
-            }
-        }
-        viewModelScope.launch {
-            episodes.collect {
-                refreshEpisodesOptions()
-            }
-        }
-        viewModelScope.launch {
-            _currentMedia.collect {
-                Log.i("PlayerViewModel", "xxxxxxxx: ${_currentMedia.value}, ${mediaId}")
-                if (_currentMedia.value != null) {
-                    _mediaTitle.value = _currentMedia.value?.displayTitle ?: "unknown"
-                    startPlay()
-                    buildEpisodeOptions(mediaId)
+            _mediaId.collect { id ->
+                val media = mediaRepository.getItemById(id)
+                _currentMedia.value = media
+                _loaded.value = true
+                if (media != null) {
+                    _mediaTitle.value = media.displayTitle
+                    rebuildEpisodes()
+                    _episodeOptions.value = buildEpisodeOptions(id)
+                    startPlay(media)
                 }
             }
         }
+        // 播放进度定时落盘（每 5 秒或换集/退出时）
+        viewModelScope.launch {
+            while (isActive) {
+                if (_currentMedia.value != null) persistProgressIfNeeded()
+                delay(250.milliseconds)
+            }
+        }
+    }
 
-        _loaded.value = true
+    companion object {
+        /** 连按两次返回退出播放的时间窗口 */
+        private const val EXIT_CONFIRM_WINDOW_MS = 2_000L
     }
 }
 
 class PlayerViewModelFactory(
+    private val appContext: Context,
     private val configRepository: ConfigRepository,
     private val mediaRepository: MediaRepository,
-    private val controller: PlayerController,
     private val mediaId: String,
 ) : ViewModelProvider.Factory {
-
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(PlayerViewModel::class.java)) {
             return PlayerViewModel(
+                appContext,
                 configRepository,
                 mediaRepository,
-                controller,
                 mediaId,
             ) as T
         }

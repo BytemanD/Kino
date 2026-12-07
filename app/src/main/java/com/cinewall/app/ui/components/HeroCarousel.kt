@@ -47,7 +47,6 @@ import coil.compose.AsyncImage
 import com.cinewall.app.model.MediaItem
 import com.cinewall.app.model.MediaType
 import com.cinewall.app.ui.theme.RatingGold
-import com.cinewall.app.ui.theme.color
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 

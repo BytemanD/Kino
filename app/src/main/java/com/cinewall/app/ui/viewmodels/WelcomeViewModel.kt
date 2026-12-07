@@ -2,6 +2,8 @@ package com.cinewall.app.ui.viewmodels
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.cinewall.app.repository.ConfigRepository
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -12,5 +14,12 @@ class WelcomeViewModel(val rep: ConfigRepository) : ViewModel() {
 
     fun setComplete() {
         viewModelScope.launch { rep.completeOnboarding.set(true) }
+    }
+
+    companion object {
+        fun factory(configRepository: ConfigRepository) =
+            viewModelFactory {
+                initializer { WelcomeViewModel(configRepository) }
+            }
     }
 }

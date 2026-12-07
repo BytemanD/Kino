@@ -16,9 +16,7 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.common.text.SubtitleStyle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
-import com.cinewall.app.ui.viewmodels.ScaleMode
 
 /** 一条可选轨道（字幕/音轨） */
 data class TrackOption(
@@ -31,22 +29,16 @@ data class TrackOption(
 
 /**
  * 播放器控制器：把 ExoPlayer 的命令封装成一组稳定的方法，
- * 供 Compose 覆盖层（手势 / 面板 / 快捷按钮）调用。
+ * 供 PlayerViewModel 调用；生命周期由持有它的 ViewModel 管理。
  */
 @OptIn(UnstableApi::class)
 class PlayerController(context: Context) {
     val player: ExoPlayer = ExoPlayer.Builder(context).build()
-    var playerView: PlayerView? = null
-        private set
     private var subtitleView: SubtitleView? = null
 
     var autoNext: Boolean = true
     var rememberSpeed: Boolean = true
     var onEnded: () -> Unit = {}
-    var onSpeedChanged: (Float) -> Unit = {}
-
-    var scaleMode: ScaleMode = ScaleMode.FIT
-        private set
 
     // 用户一旦在面板里手动选过字幕，就不再自动覆盖他的选择。
     private var textTrackManuallySelected = false
@@ -56,10 +48,6 @@ class PlayerController(context: Context) {
         object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED && autoNext) onEnded()
-            }
-
-            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
-                if (rememberSpeed) onSpeedChanged(playbackParameters.speed)
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -79,13 +67,9 @@ class PlayerController(context: Context) {
     fun prepare(
         mediaItem: MediaItem,
         speed: Float,
-        mode: ScaleMode,
         startPositionMs: Long = 0L,
     ) {
-        scaleMode = mode
         textTrackManuallySelected = false
-//        playerView?.setResizeMode(mode.value)
-        playerView?.resizeMode = mode.value
         player.trackSelectionParameters =
             player.trackSelectionParameters.buildUpon()
                 .clearOverridesOfType(C.TRACK_TYPE_TEXT)
@@ -95,15 +79,6 @@ class PlayerController(context: Context) {
         player.playbackParameters = PlaybackParameters(speed.coerceIn(0.5f, 3.0f))
         player.prepare()
         player.playWhenReady = true
-    }
-
-    fun bind(view: PlayerView) {
-        playerView = view
-        view.player = player
-//        view.useController = false // 使用自定义覆盖层
-        view.resizeMode = scaleMode.value
-        // 默认系统字幕样式带黑色背景；这里改成透明背景 + 黑色描边。
-        view.subtitleView?.setStyle(subtitleStyle())
     }
 
     /** 给 Compose 播放器的字幕槽挂 SubtitleView，cue 通过 [Player.Listener.onCues] 推送。 */
@@ -129,17 +104,11 @@ class PlayerController(context: Context) {
         player.removeListener(listener)
         subtitleView?.setCues(emptyList())
         subtitleView = null
-        playerView?.player = null
-        playerView = null
         player.release()
     }
 
     fun playPause() {
         if (player.isPlaying) player.pause() else player.play()
-    }
-
-    fun play() {
-        player.playWhenReady = true
     }
 
     fun pause() {
@@ -151,12 +120,6 @@ class PlayerController(context: Context) {
     val position: Long get() = player.currentPosition
 
     val duration: Long get() = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
-
-    fun seekBy(deltaMs: Long) {
-        val total = duration
-        val target = (position + deltaMs).coerceIn(0L, total.takeIf { it > 0 } ?: Long.MAX_VALUE)
-        player.seekTo(target)
-    }
 
     fun seekTo(ms: Long) {
         val total = duration
@@ -237,11 +200,6 @@ class PlayerController(context: Context) {
         player.trackSelectionParameters = builder.build()
     }
 
-    /** 让 ExoPlayer 重新计算轨道（例如外挂字幕加载完成后） */
-    fun refreshTracks() {
-        player.trackSelectionParameters = player.trackSelectionParameters
-    }
-
     /**
      * 自动选字幕轨：简体中文 > 繁体中文 > English > 其他。
      * 用户在面板里手动选过字幕后，不再自动覆盖。
@@ -292,6 +250,8 @@ class PlayerController(context: Context) {
     }
 
     private fun textTrackLanguageRank(format: Format): Int {
+        // 与视频同名的外挂字幕是用户自己放进目录的，优先于内嵌字幕
+        if (format.label == EXTERNAL_SUBTITLE_LABEL) return -1
         val raw =
             listOfNotNull(
                 format.language?.takeIf { it.isNotBlank() },
@@ -308,6 +268,9 @@ class PlayerController(context: Context) {
     }
 
     companion object {
+        /** 外挂同名字幕的标签：自动选轨时优先选它 */
+        const val EXTERNAL_SUBTITLE_LABEL = "同名字幕"
+
         private val TRADITIONAL_CHINESE =
             Regex(
                 "zh[-_]?(hant|tw|hk|mo)|chi[-_]?t|繁體|繁体|繁中|正體|traditional",

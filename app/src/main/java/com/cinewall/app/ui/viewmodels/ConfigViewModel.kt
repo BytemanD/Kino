@@ -3,20 +3,34 @@ package com.cinewall.app.ui.viewmodels
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
 import com.cinewall.app.config.ConfigLoader
 import com.cinewall.app.model.GlobalSnackBar
 import com.cinewall.app.repository.ConfigRepository
 import com.cinewall.app.repository.MediaRepository
 import com.cinewall.app.ui.theme.ThemeMode
+import com.cinewall.app.utils.FriendlyPath
+import com.cinewall.app.utils.StoragePermissions
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 class ConfigViewModel(
-    val rep: ConfigRepository,
-    val mediaRepository: MediaRepository,
+    private val app: AppViewModel,
 ) : ViewModel() {
+    val rep: ConfigRepository = app.configRepository
+    val mediaRepository: MediaRepository = app.mediaRepository
+
+    companion object {
+        fun factory(app: AppViewModel) =
+            androidx.lifecycle.viewmodel.viewModelFactory {
+                initializer { ConfigViewModel(app) }
+            }
+    }
+
     val themeModes =
         listOf(
             "跟随系统" to ThemeMode.SYSTEM.value,
@@ -219,11 +233,8 @@ class ConfigViewModel(
     }
 
     fun scrapeAll() {
-        viewModelScope.launch {
-            GlobalSnackBar.show("开始重新刮削")
-            val count = mediaRepository.scrapeAll(force = true)
-            GlobalSnackBar.show("重新刮削完成：$count 部")
-        }
+        // 刮削是应用级长任务，交给 AppViewModel 执行：离开设置页或转屏都不会中断
+        app.rescrapeAll()
     }
 
     val completeOnboarding =
@@ -237,5 +248,83 @@ class ConfigViewModel(
         viewModelScope.launch {
             rep.completeOnboarding.set(false)
         }
+    }
+
+    // —— 媒体文件夹 ——
+
+    private val _folders = MutableStateFlow<List<String>>(emptyList())
+    val folders: StateFlow<List<String>> = _folders.asStateFlow()
+
+    private val _status = MutableStateFlow("")
+    val status: StateFlow<String> = _status.asStateFlow()
+
+    fun refreshFolders() {
+        _folders.value = mediaRepository.loadScanFolders()
+        app.refreshFolders()
+    }
+
+    /** 添加一个文件夹；已存在时返回 false */
+    fun addFolder(path: String): Boolean {
+        val current = mediaRepository.loadScanFolders().toMutableSet()
+        if (!current.add(path)) return false
+        mediaRepository.saveScanFolders(current.toList())
+        refreshFolders()
+        _status.value = "已添加：${FriendlyPath.folderLabel(path)}"
+        return true
+    }
+
+    fun removeFolder(uri: String) {
+        mediaRepository.removeScanFolder(uri)
+        refreshFolders()
+        _status.value = "已移除：${FriendlyPath.folderLabel(uri)}"
+    }
+
+    fun clearFolders() {
+        mediaRepository.saveScanFolders(emptyList())
+        refreshFolders()
+        _status.value = "已清空文件夹列表"
+    }
+
+    // —— 存储权限 ——
+
+    private val _mediaGranted = MutableStateFlow(false)
+    val mediaGranted: StateFlow<Boolean> = _mediaGranted.asStateFlow()
+
+    private val _allFilesGranted = MutableStateFlow(false)
+    val allFilesGranted: StateFlow<Boolean> = _allFilesGranted.asStateFlow()
+
+    fun refreshPermissions() {
+        _mediaGranted.value = StoragePermissions.hasMediaPermissions(app.appContext)
+        _allFilesGranted.value = StoragePermissions.hasAllFilesAccess(app.appContext)
+    }
+
+    /** 系统权限弹窗返回后调用 */
+    fun onMediaPermissionResult(granted: Boolean) {
+        refreshPermissions()
+        _status.value = if (granted) "媒体文件读取权限已授予" else "未授予媒体文件读取权限"
+    }
+
+    /** 前往系统「所有文件访问」页面；返回给用户看的说明 */
+    fun requestAllFilesAccess() {
+        _status.value =
+            StoragePermissions.allFilesAccessMessage(
+                StoragePermissions.openAllFilesAccessSettings(app.appContext),
+            )
+    }
+
+    /** 从系统设置页返回后刷新状态，避免用户再手动进出设置页 */
+    fun onResume() {
+        val media = StoragePermissions.hasMediaPermissions(app.appContext)
+        val allFiles = StoragePermissions.hasAllFilesAccess(app.appContext)
+        if (media != _mediaGranted.value || allFiles != _allFilesGranted.value) {
+            _mediaGranted.value = media
+            _allFilesGranted.value = allFiles
+            if (allFiles) _status.value = "所有文件访问已授予"
+        }
+    }
+
+    init {
+        refreshFolders()
+        refreshPermissions()
     }
 }

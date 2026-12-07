@@ -28,6 +28,10 @@ class DoubanScraper(private val apiKey: String) : MetadataScraper {
 
     override val isAvailable: Boolean = apiKey.isNotBlank()
 
+    // —— 批量刮削缓存（实例内生效）：同一部剧的多集共用搜索与详情结果 ——
+    private val searchCache = mutableMapOf<String, List<Candidate>>()
+    private val subjectCache = mutableMapOf<String, Candidate>()
+
     private data class Candidate(
         val id: String,
         val title: String,
@@ -109,17 +113,25 @@ class DoubanScraper(private val apiKey: String) : MetadataScraper {
         title: String,
         year: Int,
     ): List<Candidate> {
+        val key = "$title|$year"
+        searchCache[key]?.let { return it }
         val params = mutableMapOf("q" to title)
         if (year > 0) params["year"] = year.toString()
         val json = post("/movie/search", params)
         val subjects = json.optJSONArray("subjects") ?: return emptyList()
-        return (0 until subjects.length()).mapNotNull { subjects.optJSONObject(it)?.let(::parse) }
-            .filter { it.id.isNotBlank() && it.title.isNotBlank() }
+        val candidates =
+            (0 until subjects.length()).mapNotNull { subjects.optJSONObject(it)?.let(::parse) }
+                .filter { it.id.isNotBlank() && it.title.isNotBlank() }
+        searchCache[key] = candidates
+        return candidates
     }
 
     private suspend fun subject(id: String): Candidate? {
+        subjectCache[id]?.let { return it }
         val json = post("/movie/subject/$id")
-        return parse(json)?.takeIf { it.id.isNotBlank() && it.title.isNotBlank() }
+        val candidate = parse(json)?.takeIf { it.id.isNotBlank() && it.title.isNotBlank() } ?: return null
+        subjectCache[id] = candidate
+        return candidate
     }
 
     private suspend fun post(
@@ -166,9 +178,10 @@ class DoubanScraper(private val apiKey: String) : MetadataScraper {
         val rating = json.optJSONObject("rating")
         val images = json.optJSONObject("images")
         val durations = json.optJSONArray("durations")
+        // durations 元素是形如「90分钟 / 45分钟(单集)」的字符串，需要先提取数字
         val durationMs =
             if (durations != null && durations.length() > 0) {
-                durations.optInt(0, 0) * 60_000L
+                Regex("\\d+").find(durations.optString(0))?.value?.toLongOrNull()?.let { it * 60_000L } ?: 0L
             } else {
                 0L
             }

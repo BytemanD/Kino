@@ -52,8 +52,9 @@ fun SettingSwitchRow(
                         .weight(1f)
                         .tvTouchClick { onCheckedChange(!checked) },
             ) {
-                if (label.isNotEmpty())
+                if (label.isNotEmpty()) {
                     TitleText(label)
+                }
 
                 if (subtitle != null) {
                     Spacer(Modifier.height(2.dp))
@@ -110,7 +111,8 @@ fun <T> SettingRadioGroupRow(
                 onSelect(items[v].second)
                 Log.i("APP", "change item: [$v, ${items[v]}]")
             },
-            selected = items.indexOf(items.first { it.second == selected }),
+            // 当前值不在选项里（例如配置里的旧档位）时回退到第一项，避免抛 NoSuchElementException
+            selected = items.indexOfFirst { it.second == selected }.coerceAtLeast(0),
             leftEdge = FocusRequester.Cancel,
             rightEdge = FocusRequester.Cancel,
         )

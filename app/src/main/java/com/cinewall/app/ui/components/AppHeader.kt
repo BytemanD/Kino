@@ -89,7 +89,7 @@ fun TvTopNavigationBar(navController: NavController) {
                 markSize = 46.dp,
                 markColor = MaterialTheme.colorScheme.secondary,
                 markBgColor = MaterialTheme.colorScheme.primary,
-                textColor = MaterialTheme.colorScheme.secondary
+                textColor = MaterialTheme.colorScheme.secondary,
             )
             Spacer(Modifier.width(24.dp))
             menuItems.forEach { item ->
@@ -97,14 +97,17 @@ fun TvTopNavigationBar(navController: NavController) {
                 if (item.route == Routes.SETTINGS) {
                     Spacer(Modifier.weight(1f))
                 }
+
                 fun navigate() {
-                    if (currentRoute != item.route) { navController.navigate(item.route) {
-                        popUpTo(navController.graph.startDestinationId) {
-                            saveState = true
+                    if (currentRoute != item.route) {
+                        navController.navigate(item.route) {
+                            popUpTo(navController.graph.startDestinationId) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
                         }
-                        launchSingleTop = true
-                        restoreState = true
-                    } }
+                    }
                 }
                 FilterChip(
                     selected = currentRoute == item.route,

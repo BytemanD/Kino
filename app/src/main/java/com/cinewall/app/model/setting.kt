@@ -6,7 +6,6 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -37,11 +36,6 @@ fun DataStore<Preferences>.floatPrefsOption(
     key: String,
     default: Float,
 ) = PrefsOption(floatPreferencesKey(key), default, this)
-
-fun DataStore<Preferences>.longPrefsOption(
-    key: String,
-    default: Long,
-) = PrefsOption(longPreferencesKey(key), default, this)
 
 fun DataStore<Preferences>.stringPrefsOption(
     key: String,

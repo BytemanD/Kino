@@ -13,34 +13,31 @@ import java.io.File
 class MediaScanner(private val context: Context) {
     private val matcher = TvShowMatcher
 
-    /** 扫描一个目录（递归），返回该目录下的全部视频 MediaItem */
-    fun scanDirectory(rootDir: File): List<MediaItem> {
+    /**
+     * 扫描一个目录（递归），返回该目录下的全部视频。
+     * 每发现一个视频调用一次 [onFileFound]（参数为当前目录的累计数），用于向界面汇报进度。
+     */
+    fun scanDirectory(
+        rootDir: File,
+        onFileFound: (Int) -> Unit = {},
+    ): List<MediaItem> {
         val items = mutableListOf<MediaItem>()
-        scanRecursive(rootDir, items)
-        return items
-    }
-
-    /** 扫描多个目录 */
-    fun scanDirectories(dirs: List<File>): List<MediaItem> {
-        val items = mutableListOf<MediaItem>()
-        for (dir in dirs) {
-            if (dir.exists() && dir.isDirectory) {
-                scanRecursive(dir, items)
-            }
-        }
+        scanRecursive(rootDir, items, onFileFound)
         return items
     }
 
     private fun scanRecursive(
         dir: File,
         items: MutableList<MediaItem>,
+        onFileFound: (Int) -> Unit,
     ) {
         val files = dir.listFiles() ?: return
         for (file in files) {
             if (file.isDirectory) {
-                scanRecursive(file, items)
+                scanRecursive(file, items, onFileFound)
             } else if (isVideoFile(file)) {
                 items.add(buildItem(file))
+                onFileFound(items.size)
             }
         }
     }
@@ -77,22 +74,27 @@ class MediaScanner(private val context: Context) {
      * Android 11+ 无法把 tree Uri 稳定转换成真实文件路径，DocumentFile 是官方推荐做法，
      * 且持久化授权后可直接读取子文档，无需 MANAGE_EXTERNAL_STORAGE。
      */
-    fun scanTreeUri(treeUri: Uri): List<MediaItem> {
+    fun scanTreeUri(
+        treeUri: Uri,
+        onFileFound: (Int) -> Unit = {},
+    ): List<MediaItem> {
         val root = DocumentFile.fromTreeUri(context, treeUri) ?: return emptyList()
         val items = mutableListOf<MediaItem>()
-        scanDocumentTree(root, items)
+        scanDocumentTree(root, items, onFileFound)
         return items
     }
 
     private fun scanDocumentTree(
         dir: DocumentFile,
         items: MutableList<MediaItem>,
+        onFileFound: (Int) -> Unit,
     ) {
         for (child in dir.listFiles()) {
             if (child.isDirectory) {
-                scanDocumentTree(child, items)
+                scanDocumentTree(child, items, onFileFound)
             } else if (child.isFile && isVideoName(child.name.orEmpty())) {
                 items.add(buildItemFromDocument(child))
+                onFileFound(items.size)
             }
         }
     }
@@ -123,7 +125,10 @@ class MediaScanner(private val context: Context) {
     }
 
     /** 通过 MediaStore 查询已索引的视频（补充方案，适用于已获取权限的共享存储） */
-    fun scanViaMediaStore(folderUri: Uri): List<MediaItem> {
+    fun scanViaMediaStore(
+        folderUri: Uri,
+        onFileFound: (Int) -> Unit = {},
+    ): List<MediaItem> {
         val projection =
             arrayOf(
                 MediaStore.Video.Media._ID,
@@ -150,6 +155,7 @@ class MediaScanner(private val context: Context) {
                             fileSize = size,
                         )
                     items.add(item)
+                    onFileFound(items.size)
                 }
             }
         } catch (e: Exception) {

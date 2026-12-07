@@ -1,7 +1,5 @@
 package com.cinewall.app.ui.components
 
-import android.util.Log
-import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -33,50 +31,23 @@ fun Modifier.tvTouchClick(onClick: () -> Unit): Modifier =
         },
     )
 
-// 处理 返回按键
-fun Modifier.bindBackKeyEvent(onClick: () -> Unit): Modifier =
-    this.then(
-        this.onKeyEvent { event ->
-            Log.i("APP", "onPreviewKeyEvent: key=${event.key} type=${event.type}")
-            if (event.type != KeyEventType.KeyUp) return@onKeyEvent false
-            val keyCode = event.key.nativeKeyCode
-            if (keyCode == KeyEvent.KEYCODE_BACK) {
-                onClick()
-                return@onKeyEvent true
-            }
-            return@onKeyEvent false
-        },
-    )
-
-val DAPD_KEYS =
-    listOf(
-        KeyEvent.KEYCODE_DPAD_UP,
-        KeyEvent.KEYCODE_DPAD_UP_LEFT,
-        KeyEvent.KEYCODE_DPAD_UP_RIGHT,
-        KeyEvent.KEYCODE_DPAD_DOWN,
-        KeyEvent.KEYCODE_DPAD_DOWN_LEFT,
-        KeyEvent.KEYCODE_DPAD_DOWN_RIGHT,
-        KeyEvent.KEYCODE_DPAD_LEFT,
-        KeyEvent.KEYCODE_DPAD_RIGHT,
-    )
-
+/** 按键统一拦截：命中 [actions] 里的键码时在 KeyDown 触发并消费事件。 */
 fun Modifier.bindKeyEvents(
     actions: Map<Int, () -> Unit>,
     returnDefault: Boolean = false,
 ): Modifier =
-    this.then(
-        this.onKeyEvent { event ->
-            val keyCode = event.key.nativeKeyCode
-            if (actions.containsKey(keyCode)) {
-                if (event.type == KeyEventType.KeyDown) {
-                    actions[keyCode]?.let { it() }
-                }
-                return@onKeyEvent true
+    onKeyEvent { event ->
+        val keyCode = event.key.nativeKeyCode
+        if (actions.containsKey(keyCode)) {
+            if (event.type == KeyEventType.KeyDown) {
+                actions[keyCode]?.let { it() }
             }
-            return@onKeyEvent returnDefault
-        },
-    )
+            return@onKeyEvent true
+        }
+        return@onKeyEvent returnDefault
+    }
 
+/** 圆角背景 / 边框 / 内边距的常用组合。 */
 fun Modifier.setBackGround(
     bgColor: Color = Color.Unspecified,
     brush: Brush? = null,
@@ -87,13 +58,11 @@ fun Modifier.setBackGround(
 ): Modifier {
     val shape = RoundedCornerShape(borderRadius)
     var modifier =
-        this.then(
-            if (brush != null) {
-                this.background(brush = brush, shape = shape)
-            } else {
-                this.background(color = bgColor, shape = shape)
-            },
-        )
+        if (brush != null) {
+            this.background(brush = brush, shape = shape)
+        } else {
+            this.background(color = bgColor, shape = shape)
+        }
     if (borderWidth > 0.dp) {
         modifier = modifier.border(borderWidth, borderColor ?: Color.Gray, shape)
     }
