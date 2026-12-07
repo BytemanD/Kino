@@ -77,6 +77,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import com.cinewall.app.ui.components.BodyText
+import com.cinewall.app.ui.components.BtnSize
 import com.cinewall.app.ui.components.DefaultBtn
 import com.cinewall.app.ui.components.IconBtn
 import com.cinewall.app.ui.components.LabelText
@@ -368,19 +369,18 @@ fun BottomControls(
                 .align(Alignment.BottomCenter),
         ) {
             ProcessBar(viewModel)
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) {}
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Row(Modifier.weight(1f)) {
+                    IconBtn(Icons.AutoMirrored.Filled.PlaylistPlay, { viewModel.openEpisodePicker() })
+                }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Row(
                         Modifier.fillMaxSize(),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconBtn(
-                            Icons.Filled.SkipPrevious,
-                            { viewModel.playPreviousEpisode() },
-                        )
-                        IconBtn(Icons.Filled.FastRewind, { viewModel.seekRewind() })
+                        IconBtn(Icons.Filled.SkipPrevious, { viewModel.playPreviousEpisode() })
+                        IconBtn(Icons.Filled.FastRewind, { viewModel.seekRewind() }, size= BtnSize.Large)
                         IconBtn(
                             if (viewModel.isPlaying.collectAsState().value) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             { viewModel.togglePause() },
@@ -399,7 +399,7 @@ fun BottomControls(
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        IconBtn(Icons.AutoMirrored.Filled.PlaylistPlay, { viewModel.openEpisodePicker() })
+//                        IconBtn(Icons.AutoMirrored.Filled.PlaylistPlay, { viewModel.openEpisodePicker() })
                         TransparentQuickButton("${viewModel.playerSpeed.collectAsState().value}x") { viewModel.cycleSpeed() }
                         TransparentQuickButton(viewModel.playerScale.collectAsState().value.label) { viewModel.cycleScale() }
                     }

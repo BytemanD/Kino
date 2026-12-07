@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
@@ -71,7 +72,7 @@ fun VideoPlayer(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    IconBtn(Icons.Default.Menu, { viewModel.togglePanel() })
+                    IconBtn(Icons.Default.MoreVert, { viewModel.togglePanel() })
                 }
             }
         },

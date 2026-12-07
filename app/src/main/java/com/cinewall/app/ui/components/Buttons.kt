@@ -66,7 +66,7 @@ fun IconBtn(
         Icon(
             imageVector = icon,
             contentDescription = icon.name,
-//            modifier = Modifier.size(btnSize - padding),
+            modifier = Modifier.size(btnSize - padding * 2),
             tint = if (focused.value) MaterialTheme.colorScheme.surface else LocalContentColor.current,
         )
     }
@@ -87,8 +87,6 @@ fun DefaultBtn(
     if (icon != null && label == null) {
         return IconBtn(icon, onClick, enabled = enabled)
     }
-    val focused = interactionSource.collectIsFocusedAsState().value
-
     Button(
         onClick = onClick,
         enabled = enabled,

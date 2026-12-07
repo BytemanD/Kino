@@ -238,7 +238,7 @@ private fun HeroPage(
                     text = item.overview.ifBlank { "暂无简介，文件：${item.fileName}" },
                     style = MaterialTheme.typography.bodyLarge,
                     color = mutedText,
-                    maxLines = 3,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.fillMaxWidth(0.62f),
                 )
