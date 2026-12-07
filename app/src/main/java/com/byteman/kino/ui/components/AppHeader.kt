@@ -86,10 +86,9 @@ fun TvTopNavigationBar(navController: NavController) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             CineWallLogo(
+                Modifier.padding(start = 16.dp),
                 markSize = 46.dp,
-                markColor = MaterialTheme.colorScheme.secondary,
-                markBgColor = MaterialTheme.colorScheme.primary,
-                textColor = MaterialTheme.colorScheme.secondary,
+                markColor = MaterialTheme.colorScheme.primary,
             )
             Spacer(Modifier.width(24.dp))
             menuItems.forEach { item ->

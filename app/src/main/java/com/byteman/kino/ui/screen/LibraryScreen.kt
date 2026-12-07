@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.tv.material3.ExperimentalTvMaterial3Api
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import com.byteman.kino.model.MediaItem
 import com.byteman.kino.ui.components.BodyText
@@ -154,14 +155,17 @@ private fun BottomBar(
 ) {
     Row(
         Modifier.fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 24.dp, vertical = 8.dp)
-            .background(MaterialTheme.colorScheme.background),
-        horizontalArrangement = Arrangement.Center,
+
+        ,
+//        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {}
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
             Row {
-                BodyText("$itemSize 部")
+                BodyText("$itemSize 部", color= MaterialTheme.colorScheme.onSurface)
             }
         }
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {

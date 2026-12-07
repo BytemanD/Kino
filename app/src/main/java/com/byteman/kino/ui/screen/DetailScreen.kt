@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Button
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Surface
@@ -97,9 +98,10 @@ fun DetailScreen(
                     if (data.mediaType == MediaType.TV_SHOW && state.episodes.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))
                         Column(modifier = Modifier.padding(horizontal = 56.dp)) {
-                            LabelText("共 ${state.episodes.size} 集")
                             Spacer(Modifier.height(14.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                TitleText("共 ${state.episodes.size} 集", color = MaterialTheme.colorScheme.secondary)
+                                Spacer(Modifier.width(16.dp))
                                 state.seasonNumbers.forEach { season ->
                                     val localCount = state.episodes.count { it.seasonNumber == season }
                                     val tmdbCount = state.seasonCounts[season] ?: 0

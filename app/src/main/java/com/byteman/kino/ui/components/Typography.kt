@@ -37,7 +37,7 @@ fun Content(
     Text(
         content,
         modifier = modifier,
-        color = color ?: LocalContentColor.current,
+        color = color ?: MaterialTheme.colorScheme.onSurface,
         fontWeight = fontWeight,
         overflow = overflow ?: TextOverflow.Clip,
         style = style,

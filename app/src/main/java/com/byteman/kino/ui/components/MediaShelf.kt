@@ -39,12 +39,16 @@ fun MediaShelf(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall,
+            HeadlineText(
+                title,
                 color = MaterialTheme.colorScheme.onSurface,
+                size = TextSize.Small
             )
-
+            HeadlineText(
+                title,
+//                color = MaterialTheme.colorScheme.onSurface,
+                size = TextSize.Small
+            )
             Spacer(Modifier.weight(1f))
             if (onSeeAll != null) {
                 Surface(

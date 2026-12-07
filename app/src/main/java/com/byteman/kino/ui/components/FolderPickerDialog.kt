@@ -143,16 +143,12 @@ fun FolderPickerDialog(
                             modifier = Modifier.fillMaxWidth().padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
+                            BodyText(
                                 "未开启“所有文件访问”，外接磁盘可能无法浏览。",
-                                style = MaterialTheme.typography.bodyMedium,
                                 modifier = Modifier.weight(1f),
                             )
                             Spacer(Modifier.width(12.dp))
-                            DefaultBtn(
-                                onClick = { requestAccess() },
-                                label = "去授权",
-                            )
+                            DefaultBtn({ requestAccess() }, label = "去授权")
                         }
                     }
                 }
@@ -168,7 +164,7 @@ fun FolderPickerDialog(
                             label = "上一级",
                             icon = Icons.Filled.ArrowBackIosNew,
                         )
-                        Spacer(Modifier.width(16.dp))
+                        Spacer(Modifier.width(8.dp))
                     }
                     BodyText(
                         currentPath ?: "存储设备",
@@ -226,6 +222,7 @@ fun FolderPickerDialog(
                                             onClick = open,
                                             shape = ClickableSurfaceDefaults.shape(shape = RoundedCornerShape(12.dp)),
                                             modifier = Modifier.fillMaxWidth().tvTouchClick(open),
+                                            scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
                                         ) {
                                             Row(
                                                 modifier =
@@ -234,30 +231,18 @@ fun FolderPickerDialog(
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        volume.label,
-                                                        style = MaterialTheme.typography.titleMedium,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                    Text(
+                                                    TitleText(volume.label)
+                                                    LabelText(
                                                         "${volume.path}${if (volume.removable) " · U盘" else " · 本地磁盘"}",
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
                                                     )
                                                 }
                                                 Spacer(Modifier.width(12.dp))
-                                                Text(
+                                                LabelText(
                                                     if (volume.freeBytes > 0) {
                                                         "${LocalFolderBrowser.formatSize(volume.freeBytes)} 可用"
                                                     } else {
                                                         ""
-                                                    },
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    maxLines = 1,
+                                                    }
                                                 )
                                             }
                                         }

@@ -84,6 +84,7 @@ import com.byteman.kino.ui.components.LabelText
 import com.byteman.kino.ui.components.SelectableRow
 import com.byteman.kino.ui.components.SettingSwitchRow
 import com.byteman.kino.ui.components.TextSize
+import com.byteman.kino.ui.components.TitleText
 import com.byteman.kino.ui.components.bindKeyEvents
 import com.byteman.kino.ui.components.setBackGround
 import com.byteman.kino.ui.components.tvTouchClick
@@ -939,13 +940,13 @@ fun SettingsMenu(
                             "系统时间",
                             viewModel.showCurrentTime.collectAsState().value,
                             { viewModel.toggleShowCurrentTime() },
-                            padding = 4.dp,
+                            padding = 8.dp,
                         )
                         SettingSwitchRow(
                             "视频进度",
                             viewModel.showProgressInfo.collectAsState().value,
                             { viewModel.toggleShowProgressInfo() },
-                            padding = 4.dp,
+                            padding = 8.dp,
                         )
                     }
                     2 -> {
@@ -979,7 +980,7 @@ fun SettingsMenu(
                             "字幕半透明背景",
                             subtitleBackground,
                             { viewModel.toggleSubtitleBackground() },
-                            padding = 4.dp,
+                            padding = 8.dp
                         )
 
                         SectionTitle("外挂字幕")
@@ -995,10 +996,11 @@ fun SettingsMenu(
                         )
 
                         SectionTitle("默认字幕")
-                        SwitchRow(
+                        SettingSwitchRow(
                             "自动加载同名字幕",
                             viewModel.autoSubtitle.collectAsState().value,
                             onCheckedChange = { v -> viewModel.setAutoSubtitle(v) },
+                            padding = 8.dp
                         )
                     }
                     3 -> {
@@ -1141,21 +1143,6 @@ private fun StepperRow(
     }
 }
 
-@Composable
-private fun SwitchRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        BodyText(label, modifier = Modifier.weight(1f))
-        Switch(checked, onCheckedChange)
-    }
-}
 
 @SuppressLint("DefaultLocale")
 fun formatTime(ms: Long): String {

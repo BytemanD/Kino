@@ -22,6 +22,7 @@ import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.FilterChip
 import androidx.tv.material3.FilterChipDefaults
 import androidx.tv.material3.Glow
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 
 @OptIn(ExperimentalTvMaterial3Api::class)
@@ -101,7 +102,7 @@ fun SelectableRow(
                             onClick(selectedIndex)
                         },
             ) {
-                BodyText(string)
+                BodyText(string, color = LocalContentColor.current)
             }
         }
     }

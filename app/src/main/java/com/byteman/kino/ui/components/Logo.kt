@@ -57,7 +57,7 @@ fun CineWallLogo(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         CineWallMark(size = markSize, color = markColor, bgColor = markBgColor)
         if (showWord) {
