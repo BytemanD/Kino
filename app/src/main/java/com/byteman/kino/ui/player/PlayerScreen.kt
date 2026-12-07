@@ -2,6 +2,8 @@ package com.byteman.kino.ui.player
 
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -13,6 +15,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -88,6 +92,7 @@ fun PlayerScreen(
         val previousLightStatusBars = controller?.isAppearanceLightStatusBars
         val previousLightNavigationBars = controller?.isAppearanceLightNavigationBars
         val previousBarsBehavior = controller?.systemBarsBehavior
+
         @Suppress("DEPRECATION")
         val previousStatusBarColor = window?.statusBarColor
 
@@ -192,7 +197,7 @@ fun PlayerScreen(
         if (media.filePath.isNotEmpty()) {
             // filePath 变化（换集）时重建播放器画面；改速度/字幕不会打断播放
             key(media.filePath) {
-                PlaybackContent(viewModel = viewModel)
+                PlaybackContent(viewModel = viewModel, onNavigateBack = onNavigateBack)
             }
         } else {
             CannotPlay(onNavigateBack = onNavigateBack)
@@ -224,7 +229,10 @@ private fun CannotPlay(onNavigateBack: () -> Unit) {
 }
 
 @Composable
-private fun PlaybackContent(viewModel: PlayerViewModel) {
+private fun PlaybackContent(
+    viewModel: PlayerViewModel,
+    onNavigateBack: () -> Unit,
+) {
     val rootFocus by viewModel.rootFocus.collectAsState()
     val seekPreview by viewModel.seekPreview.collectAsState()
     val adjustment by viewModel.adjustment.collectAsState()
@@ -235,6 +243,14 @@ private fun PlaybackContent(viewModel: PlayerViewModel) {
     val controlInteractionTick by viewModel.controlInteractionTick.collectAsState()
     val brightness by viewModel.brightness.collectAsState()
     val volume by viewModel.volume.collectAsState()
+    val isBuffering by viewModel.isBuffering.collectAsState()
+    val playbackError by viewModel.playbackError.collectAsState()
+    val nextEpisodePrompt by viewModel.nextEpisodePrompt.collectAsState()
+
+    val subtitlePicker =
+        rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            uri?.let { viewModel.setManualSubtitle(it) }
+        }
 
     // 控制条无操作自动关闭；有交互时 tick 变化会重置计时
     LaunchedEffect(showControl, controlInteractionTick, episodePickerVisible, showPanel) {
@@ -272,6 +288,15 @@ private fun PlaybackContent(viewModel: PlayerViewModel) {
                 },
     ) {
         VideoPlayer(viewModel)
+        if (isBuffering && playbackError == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(52.dp),
+                    color = Color.White,
+                    strokeWidth = 3.dp,
+                )
+            }
+        }
         CenterToast(viewModel)
         // 长按遥控器快进 / 快退时的轻量进度条（不显示控制条）
         SeekIndicatorBar(seekIndicator, modifier = Modifier.fillMaxSize())
@@ -289,6 +314,7 @@ private fun PlaybackContent(viewModel: PlayerViewModel) {
                 onInteract = { viewModel.notePanelInteraction() },
                 onBrightnessDelta = { viewModel.changeBrightness(it) },
                 onVolumeDelta = { viewModel.changeVolume(it) },
+                onPickSubtitle = { subtitlePicker.launch("*/*") },
                 viewModel = viewModel,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -320,6 +346,27 @@ private fun PlaybackContent(viewModel: PlayerViewModel) {
                     viewModel.switchToEpisode(id)
                 },
                 onDismiss = { viewModel.closeEpisodePicker() },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        playbackError?.let { error ->
+            PlaybackErrorOverlay(
+                message = error.message,
+                canRetry = error.canRetry,
+                canPlayNext = viewModel.nextEpisodeId != null,
+                onRetry = { viewModel.retryPlayback() },
+                onNext = { viewModel.playNextEpisode() },
+                onBack = onNavigateBack,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        nextEpisodePrompt?.let { prompt ->
+            NextEpisodeOverlay(
+                prompt = prompt,
+                onPlayNow = { viewModel.playNextEpisode() },
+                onCancel = { viewModel.cancelNextEpisodeCountdown() },
                 modifier = Modifier.fillMaxSize(),
             )
         }

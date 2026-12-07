@@ -40,7 +40,6 @@ import com.byteman.kino.ui.theme.getSizedTypography
 import com.byteman.kino.ui.theme.rememberThemeColorScheme
 import com.byteman.kino.ui.viewmodels.AppViewModel
 import com.byteman.kino.utils.StoragePermissions
-import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,7 +60,7 @@ class MainActivity : ComponentActivity() {
             val textSizeAlias by appViewModel.textSize.collectAsStateWithLifecycle()
             val textSize = ConfigLoader.CONF.ui.textSizes[textSizeAlias] ?: 1.0f
             val completeOnboarding by appViewModel.completeOnboarding.collectAsStateWithLifecycle(null)
-            Log.i("MainActivity", "xxx ${completeOnboarding}")
+            Log.i("MainActivity", "xxx $completeOnboarding")
 
             if (themeMode != null && themePalette != null && completeOnboarding != null) {
                 val mode = ThemeMode.entries.getOrElse(themeMode!!) { ThemeMode.DARK }

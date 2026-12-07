@@ -2,6 +2,7 @@ package com.byteman.kino.ui.viewmodels
 
 import android.content.Context
 import android.media.AudioManager
+import android.net.Uri
 import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
@@ -10,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
@@ -71,6 +73,18 @@ data class SeekIndicator(
     val stepMs: Long,
 )
 
+/** 播放失败时展示给用户的信息。 */
+data class PlaybackErrorInfo(
+    val message: String,
+    val canRetry: Boolean = true,
+)
+
+/** 一集播放结束后的下一集倒计时。 */
+data class NextEpisodePrompt(
+    val label: String,
+    val secondsLeft: Int,
+)
+
 /**
  * 播放器 ViewModel：持有 PlayerController 与全部播放状态。
  *
@@ -103,6 +117,20 @@ class PlayerViewModel(
 
     private val _isPlaying = MutableStateFlow(false)
     val isPlaying = _isPlaying.asStateFlow()
+
+    /** 播放意图：缓冲、seek 期间仍为 true，只有用户暂停/失去音频焦点才为 false。 */
+    private val _playWhenReady = MutableStateFlow(false)
+    val playWhenReady = _playWhenReady.asStateFlow()
+
+    private val _isBuffering = MutableStateFlow(false)
+    val isBuffering = _isBuffering.asStateFlow()
+
+    private val _playbackError = MutableStateFlow<PlaybackErrorInfo?>(null)
+    val playbackError = _playbackError.asStateFlow()
+
+    private val _nextEpisodePrompt = MutableStateFlow<NextEpisodePrompt?>(null)
+    val nextEpisodePrompt = _nextEpisodePrompt.asStateFlow()
+    private var nextEpisodeJob: Job? = null
 
     private val _showPanel = MutableStateFlow(false)
     private val _showControl = MutableStateFlow(true)
@@ -195,6 +223,7 @@ class PlayerViewModel(
         get() = currentEpisodeIndex.takeIf { it >= 0 }?.let { episodes.value.getOrNull(it + 1)?.id }
 
     fun switchToEpisode(id: String) {
+        cancelNextEpisodeCountdown()
         if (id == mediaIdFlow.value) {
             _episodePickerVisible.value = false
             return
@@ -229,6 +258,64 @@ class PlayerViewModel(
         nextEpisodeId?.let { switchToEpisode(it) }
     }
 
+    private fun startNextEpisodeCountdown(
+        id: String,
+        label: String,
+    ) {
+        nextEpisodeJob?.cancel()
+        nextEpisodeJob =
+            viewModelScope.launch {
+                for (seconds in NEXT_EPISODE_COUNTDOWN_SECONDS downTo 1) {
+                    _nextEpisodePrompt.value = NextEpisodePrompt(label, seconds)
+                    delay(1_000.milliseconds)
+                }
+                nextEpisodeJob = null
+                _nextEpisodePrompt.value = null
+                switchToEpisode(id)
+            }
+    }
+
+    fun cancelNextEpisodeCountdown() {
+        nextEpisodeJob?.cancel()
+        nextEpisodeJob = null
+        _nextEpisodePrompt.value = null
+    }
+
+    private fun onPlaybackEnded() {
+        saveCurrentProgress(controller.duration, controller.duration)
+        _isBuffering.value = false
+        if (!playbackAutoNext.value) return
+        val id = nextEpisodeId ?: return
+        val next = episodes.value.firstOrNull { it.id == id } ?: return
+        startNextEpisodeCountdown(id, episodeLabel(next))
+    }
+
+    // —— 播放错误 ——
+
+    fun retryPlayback() {
+        _playbackError.value = null
+        controller.retry()
+    }
+
+    private fun onPlayerError(error: PlaybackException) {
+        _isBuffering.value = false
+        _playbackError.value =
+            PlaybackErrorInfo(
+                message =
+                    when (error.errorCode) {
+                        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "文件不存在或已被移动"
+                        PlaybackException.ERROR_CODE_IO_NO_PERMISSION -> "没有读取该文件的权限"
+                        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+                        PlaybackException.ERROR_CODE_DECODING_FAILED,
+                        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                        -> "无法解码该视频/音频格式"
+                        PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED -> "音频输出初始化失败"
+                        else -> "播放失败（${error.errorCodeName}）"
+                    },
+            )
+    }
+
     fun openEpisodePicker() {
         if (episodes.value.isEmpty()) {
             showToast("当前没有可切换的剧集")
@@ -246,18 +333,22 @@ class PlayerViewModel(
 
     private fun buildEpisodeOptions(currentId: String): List<EpisodeOption> =
         episodes.value.map { episode ->
-            val number =
-                if (episode.seasonNumber > 0 || episode.episodeNumber > 0) {
-                    "S%02dE%02d ".format(episode.seasonNumber, episode.episodeNumber)
-                } else {
-                    ""
-                }
             EpisodeOption(
                 id = episode.id,
-                label = number + episode.episodeTitle.ifBlank { episode.displayTitle },
+                label = episodeLabel(episode),
                 current = episode.id == currentId,
             )
         }
+
+    private fun episodeLabel(episode: MediaItem): String {
+        val number =
+            if (episode.seasonNumber > 0 || episode.episodeNumber > 0) {
+                "S%02dE%02d ".format(episode.seasonNumber, episode.episodeNumber)
+            } else {
+                ""
+            }
+        return number + episode.episodeTitle.ifBlank { episode.displayTitle }
+    }
 
     val playbackAutoNext =
         rep.playbackAutoNext.get().stateIn(
@@ -320,6 +411,20 @@ class PlayerViewModel(
     val playerLongPressSpeed = _playerLongPressSpeed.asStateFlow()
     private val _playerScale = MutableStateFlow(ScaleMode.FIT)
     val playerScale = _playerScale.asStateFlow()
+
+    val subtitleTextScales = listOf(0.8f to "小", 1.0f to "标准", 1.25f to "大", 1.5f to "特大")
+    val subtitleBottomFractions = listOf(0.05f to "低", 0.08f to "中", 0.14f to "高")
+    private val _subtitleTextScale = MutableStateFlow(rep.subtitleTextScale.default)
+    val subtitleTextScale = _subtitleTextScale.asStateFlow()
+    private val _subtitleBottomFraction = MutableStateFlow(rep.subtitleBottomFraction.default)
+    val subtitleBottomFraction = _subtitleBottomFraction.asStateFlow()
+    private val _subtitleBackground = MutableStateFlow(rep.subtitleBackground.default)
+    val subtitleBackground = _subtitleBackground.asStateFlow()
+
+    private var manualSubtitle: SubtitleFinder.Found? = null
+    private val _manualSubtitleName = MutableStateFlow("")
+    val manualSubtitleName = _manualSubtitleName.asStateFlow()
+
     private var playbackPrefsLoaded = false
 
     /**
@@ -334,6 +439,9 @@ class PlayerViewModel(
         _playerSpeed.value = rep.playbackSpeed.get().first()
         _playerLongPressSpeed.value = rep.playbackLongPressSpeed.get().first()
         _playerScale.value = ScaleMode.from(rep.playbackScaleMode.get().first())
+        _subtitleTextScale.value = rep.subtitleTextScale.get().first()
+        _subtitleBottomFraction.value = rep.subtitleBottomFraction.get().first()
+        _subtitleBackground.value = rep.subtitleBackground.get().first()
         Log.i(
             "PlayerViewModel",
             "load playback prefs: speed=${_playerSpeed.value}, longPress=${_playerLongPressSpeed.value}, scale=${_playerScale.value}",
@@ -395,6 +503,52 @@ class PlayerViewModel(
         }
     }
 
+    // —— 字幕显示偏好 / 手动外挂字幕 ——
+
+    fun setSubtitleTextScale(scale: Float) {
+        _subtitleTextScale.value = scale
+        applySubtitleStyle()
+        viewModelScope.launch { rep.subtitleTextScale.set(scale) }
+    }
+
+    fun setSubtitleBottomFraction(fraction: Float) {
+        _subtitleBottomFraction.value = fraction
+        applySubtitleStyle()
+        viewModelScope.launch { rep.subtitleBottomFraction.set(fraction) }
+    }
+
+    fun toggleSubtitleBackground() {
+        val value = !_subtitleBackground.value
+        _subtitleBackground.value = value
+        applySubtitleStyle()
+        viewModelScope.launch { rep.subtitleBackground.set(value) }
+    }
+
+    private fun applySubtitleStyle() {
+        controller.setSubtitleStyle(
+            textScale = _subtitleTextScale.value,
+            bottomFraction = _subtitleBottomFraction.value,
+            background = _subtitleBackground.value,
+        )
+    }
+
+    /** 用户从系统文件选择器里挑了一个字幕：保持当前进度重新挂载媒体。 */
+    fun setManualSubtitle(uri: Uri) {
+        val media = _currentMedia.value ?: return
+        val name = SubtitleFinder.displayName(appContext, uri)
+        val mimeType = SubtitleFinder.mimeTypeForUri(appContext, uri)
+        manualSubtitle = SubtitleFinder.Found(uri, mimeType)
+        _manualSubtitleName.value = name.ifBlank { "手动字幕" }
+        val position = controller.position
+        viewModelScope.launch { startPlay(media, startPositionMs = position) }
+        showToast("已加载字幕：${_manualSubtitleName.value}")
+    }
+
+    fun clearManualSubtitle() {
+        manualSubtitle = null
+        _manualSubtitleName.value = ""
+    }
+
     // —— 字幕 / 音轨 ——
 
     private val _textTracks = MutableStateFlow<List<TrackOption>>(emptyList())
@@ -425,6 +579,10 @@ class PlayerViewModel(
         object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _isPlaying.value = isPlaying
+            }
+
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+                _playWhenReady.value = playWhenReady
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -700,6 +858,8 @@ class PlayerViewModel(
         keyCode: Int,
         isDown: Boolean,
     ): Boolean {
+        // 错误弹层 / 下一集倒计时自己处理焦点与按键
+        if (_playbackError.value != null || _nextEpisodePrompt.value != null) return false
         when (keyCode) {
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> return onSeekKey(forward = true, isDown)
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_MEDIA_REWIND -> return onSeekKey(forward = false, isDown)
@@ -818,6 +978,11 @@ class PlayerViewModel(
      * 返回 true 表示已消费（继续留在播放页），false 表示应退出播放。
      */
     fun onBackPressed(): Boolean {
+        if (_nextEpisodePrompt.value != null) {
+            cancelNextEpisodeCountdown()
+            return true
+        }
+        if (_playbackError.value != null) return false
         if (_episodePickerVisible.value) {
             closeEpisodePicker()
             openControl()
@@ -856,25 +1021,41 @@ class PlayerViewModel(
                 .sortedWith(compareBy<MediaItem> { it.seasonNumber }.thenBy { it.episodeNumber })
     }
 
-    private suspend fun startPlay(media: MediaItem) {
+    private suspend fun startPlay(
+        media: MediaItem,
+        startPositionMs: Long? = null,
+    ) {
+        _playbackError.value = null
         val builder = ExoMediaItem.Builder().setUri(media.filePath)
         // 自动挂载与视频同名的同目录外挂字幕（设置可关）
+        val subtitles = mutableListOf<ExoMediaItem.SubtitleConfiguration>()
         if (autoSubtitle.value) {
             SubtitleFinder.find(appContext, media.filePath, media.fileName)?.let { subtitle ->
-                builder.setSubtitleConfigurations(
-                    listOf(
-                        ExoMediaItem.SubtitleConfiguration.Builder(subtitle.uri)
-                            .setMimeType(subtitle.mimeType)
-                            .setLabel(PlayerController.EXTERNAL_SUBTITLE_LABEL)
-                            .build(),
-                    ),
-                )
+                subtitles +=
+                    ExoMediaItem.SubtitleConfiguration.Builder(subtitle.uri)
+                        .setMimeType(subtitle.mimeType)
+                        .setLabel(PlayerController.EXTERNAL_SUBTITLE_LABEL)
+                        .build()
                 Log.i("PlayerViewModel", "attach subtitle: ${subtitle.uri}")
             }
         }
+        manualSubtitle?.let { subtitle ->
+            if (subtitles.none { it.uri == subtitle.uri }) {
+                subtitles +=
+                    ExoMediaItem.SubtitleConfiguration.Builder(subtitle.uri)
+                        .setMimeType(subtitle.mimeType)
+                        .setLabel(PlayerController.MANUAL_SUBTITLE_LABEL)
+                        .build()
+                Log.i("PlayerViewModel", "attach manual subtitle: ${subtitle.uri}")
+            }
+        }
+        if (subtitles.isNotEmpty()) builder.setSubtitleConfigurations(subtitles)
+
         val progress = mediaRepository.loadPlaybackProgress(media.id)
-        val initialPositionMs = if (progress.completed) 0L else progress.positionMs
+        val initialPositionMs =
+            startPositionMs ?: if (progress.completed) 0L else progress.positionMs
         loadPlaybackPrefs()
+        applySubtitleStyle()
         lastSavedPosition = initialPositionMs
         Log.i("PlayerViewModel", "controller prepare: ${media.fileName} at $initialPositionMs")
         controller.prepare(builder.build(), playerSpeed.value, initialPositionMs)
@@ -892,11 +1073,9 @@ class PlayerViewModel(
 
     init {
         controller.player.addListener(playerListener)
-        controller.onEnded = {
-            // 标记当前集已完成，下次从头播放；有下一集则自动续播。
-            saveCurrentProgress(controller.duration, controller.duration)
-            autoPlayNext()
-        }
+        controller.onEnded = { onPlaybackEnded() }
+        controller.onError = { error -> onPlayerError(error) }
+        controller.onBufferingChanged = { buffering -> _isBuffering.value = buffering }
         viewModelScope.launch {
             playbackAutoNext.collect { controller.autoNext = it }
         }
@@ -907,6 +1086,8 @@ class PlayerViewModel(
         // 只依赖 mediaId：刮削或扫描带来的数据刷新不会触发重播。
         viewModelScope.launch {
             mediaIdFlow.collect { id ->
+                cancelNextEpisodeCountdown()
+                clearManualSubtitle()
                 val media = mediaRepository.getItemById(id)
                 _currentMedia.value = media
                 _loaded.value = true
@@ -930,6 +1111,9 @@ class PlayerViewModel(
     companion object {
         /** 连按两次返回退出播放的时间窗口 */
         private const val EXIT_CONFIRM_WINDOW_MS = 2_000L
+
+        /** 播放结束后等待自动续播的秒数 */
+        private const val NEXT_EPISODE_COUNTDOWN_SECONDS = 5
     }
 }
 

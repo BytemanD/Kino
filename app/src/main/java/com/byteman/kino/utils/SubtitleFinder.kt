@@ -76,7 +76,47 @@ object SubtitleFinder {
         return extension in EXTENSIONS && fileName.substring(0, dot).equals(base, ignoreCase = true)
     }
 
-    private fun mimeType(fileName: String): String =
+    /** 供手动选择字幕时使用：优先按扩展名判断 MIME，其次使用系统返回的类型。 */
+    fun mimeTypeForUri(
+        context: Context,
+        uri: Uri,
+    ): String {
+        val name = displayName(context, uri)
+        val extension = name.substringAfterLast('.', "").lowercase()
+        if (extension in EXTENSIONS) return mimeType(name)
+        val type = runCatching { context.contentResolver.getType(uri) }.getOrNull()
+        return when {
+            type == null || type == "application/octet-stream" -> "application/x-subrip"
+            type.startsWith("text/") -> type
+            type.contains("subrip") -> "application/x-subrip"
+            type.contains("vtt") -> "text/vtt"
+            type.contains("ass") || type.contains("ssa") -> "application/x-ass"
+            else -> "application/x-subrip"
+        }
+    }
+
+    /** 读取 content:// / file:// 字幕的显示名，取不到时回退到 URI 最后一段。 */
+    fun displayName(
+        context: Context,
+        uri: Uri,
+    ): String {
+        if (uri.scheme == "file") return uri.lastPathSegment.orEmpty()
+        val projection = arrayOf(android.provider.OpenableColumns.DISPLAY_NAME)
+        val name =
+            runCatching {
+                context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                    if (!cursor.moveToFirst()) {
+                        null
+                    } else {
+                        val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                        if (index >= 0) cursor.getString(index) else null
+                    }
+                }
+            }.getOrNull()
+        return name?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment.orEmpty()
+    }
+
+    fun mimeType(fileName: String): String =
         when (fileName.substringAfterLast('.').lowercase()) {
             "vtt" -> "text/vtt"
             "ass", "ssa" -> "application/x-ass"

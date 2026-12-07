@@ -83,6 +83,11 @@ class ConfigRepository(context: Context) {
             ConfigLoader.CONF.player.playbackShowProgressInfo,
         )
 
+    // 字幕显示偏好
+    val subtitleTextScale = context.settingsDataStore.floatPrefsOption("subtitle_textScale", 1.0f)
+    val subtitleBottomFraction = context.settingsDataStore.floatPrefsOption("subtitle_bottomFraction", 0.08f)
+    val subtitleBackground = context.settingsDataStore.boolPrefsOption("subtitle_background", false)
+
     val completeOnboarding =
         context.settingsDataStore.boolPrefsOption(
             "completeOnboarding",

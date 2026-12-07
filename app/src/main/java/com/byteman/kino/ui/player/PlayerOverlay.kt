@@ -88,6 +88,7 @@ import com.byteman.kino.ui.components.bindKeyEvents
 import com.byteman.kino.ui.components.setBackGround
 import com.byteman.kino.ui.components.tvTouchClick
 import com.byteman.kino.ui.theme.onColor
+import com.byteman.kino.ui.viewmodels.NextEpisodePrompt
 import com.byteman.kino.ui.viewmodels.PlayerViewModel
 import com.byteman.kino.ui.viewmodels.SeekIndicator
 import kotlinx.coroutines.delay
@@ -134,9 +135,12 @@ fun PlayerGestures(
 
     // 手势层只覆盖中间视频区域，顶部标题和底部控制条完全不被遮挡，
     // 这样按钮、进度条既能触摸也能用遥控器聚焦。
-    val enabled = !viewModel.showPanel.collectAsState().value
+    val blockedByOverlay =
+        viewModel.showPanel.collectAsState().value ||
+            viewModel.playbackError.collectAsState().value != null ||
+            viewModel.nextEpisodePrompt.collectAsState().value != null
 
-    if (!enabled) {
+    if (blockedByOverlay) {
         return Box {}
     }
 
@@ -144,7 +148,7 @@ fun PlayerGestures(
         modifier
             .fillMaxSize()
             .padding(top = 120.dp, bottom = 240.dp)
-            .pointerInput(enabled) {
+            .pointerInput(Unit) {
                 val slop = viewConfiguration.touchSlop
                 var lastTapTime = 0L
                 var lastTapPos = Offset.Zero
@@ -380,9 +384,9 @@ fun BottomControls(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         IconBtn(Icons.Filled.SkipPrevious, { viewModel.playPreviousEpisode() })
-                        IconBtn(Icons.Filled.FastRewind, { viewModel.seekRewind() }, size= BtnSize.Large)
+                        IconBtn(Icons.Filled.FastRewind, { viewModel.seekRewind() }, size = BtnSize.Large)
                         IconBtn(
-                            if (viewModel.isPlaying.collectAsState().value) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            if (viewModel.playWhenReady.collectAsState().value) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                             { viewModel.togglePause() },
                             modifier = Modifier.focusRequester(viewModel.controlFocus.collectAsState().value),
                         )
@@ -480,6 +484,113 @@ fun EpisodePickerDialog(
                                 ),
                     )
                 }
+            }
+        }
+    }
+}
+
+/** 播放失败弹层：重试 / 下一集 / 返回。 */
+@Composable
+fun PlaybackErrorOverlay(
+    message: String,
+    canRetry: Boolean,
+    canPlayNext: Boolean,
+    onRetry: () -> Unit,
+    onNext: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        withFrameNanos { focus.requestFocus() }
+    }
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.82f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .width(560.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xF21A1A1A))
+                    .padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                "无法播放",
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White,
+            )
+            BodyText(
+                message,
+                color = Color.White.copy(alpha = 0.8f),
+                size = TextSize.Large,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (canRetry) {
+                    DefaultBtn(
+                        onRetry,
+                        label = "重试",
+                        modifier = Modifier.focusRequester(focus),
+                    )
+                }
+                if (canPlayNext) DefaultBtn(onNext, label = "播放下一集")
+                DefaultBtn(onBack, label = "返回")
+            }
+        }
+    }
+}
+
+/** 一集播放结束后的下一集倒计时，可立即播放或取消。 */
+@Composable
+fun NextEpisodeOverlay(
+    prompt: NextEpisodePrompt,
+    onPlayNow: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        withFrameNanos { focus.requestFocus() }
+    }
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.55f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .width(600.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xF21A1A1A))
+                    .padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                "${prompt.secondsLeft} 秒后播放下一集",
+                style = MaterialTheme.typography.titleLarge,
+                color = Color.White,
+            )
+            BodyText(
+                prompt.label,
+                color = Color.White.copy(alpha = 0.82f),
+                size = TextSize.Large,
+                maxLines = 2,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                DefaultBtn(
+                    onPlayNow,
+                    label = "立即播放",
+                    modifier = Modifier.focusRequester(focus),
+                )
+                DefaultBtn(onCancel, label = "取消")
             }
         }
     }
@@ -708,6 +819,7 @@ fun SettingsMenu(
     onInteract: () -> Unit,
     onBrightnessDelta: (Float) -> Unit,
     onVolumeDelta: (Float) -> Unit,
+    onPickSubtitle: () -> Unit,
     viewModel: PlayerViewModel,
     modifier: Modifier = Modifier,
 ) {
@@ -715,6 +827,10 @@ fun SettingsMenu(
     var selectedTab by remember { mutableIntStateOf(0) }
     val textTracks by viewModel.textTracks.collectAsState()
     val audioTracks by viewModel.audioTracks.collectAsState()
+    val subtitleScale by viewModel.subtitleTextScale.collectAsState()
+    val subtitleBottom by viewModel.subtitleBottomFraction.collectAsState()
+    val subtitleBackground by viewModel.subtitleBackground.collectAsState()
+    val manualSubtitleName by viewModel.manualSubtitleName.collectAsState()
     LaunchedEffect(Unit) {
         withFrameNanos {
             viewModel.menuFocus.value.requestFocus()
@@ -833,11 +949,50 @@ fun SettingsMenu(
                         )
                     }
                     2 -> {
-                        SectionTitle("字幕")
+                        SectionTitle("字幕轨道")
                         TrackOptionList(textTracks) { option ->
                             onInteract()
                             viewModel.selectTextTrack(option)
                         }
+
+                        SectionTitle("字幕大小")
+                        ChoiceGrid(
+                            viewModel.subtitleTextScales.map { it.second to { } },
+                            selectedIndex =
+                                viewModel.subtitleTextScales.indexOfFirst {
+                                    it.first == subtitleScale
+                                }.coerceAtLeast(0),
+                            column = 4,
+                        ) { index -> viewModel.setSubtitleTextScale(viewModel.subtitleTextScales[index].first) }
+
+                        SectionTitle("字幕位置")
+                        ChoiceGrid(
+                            viewModel.subtitleBottomFractions.map { it.second to { } },
+                            selectedIndex =
+                                viewModel.subtitleBottomFractions.indexOfFirst {
+                                    it.first == subtitleBottom
+                                }.coerceAtLeast(0),
+                            column = 3,
+                        ) { index -> viewModel.setSubtitleBottomFraction(viewModel.subtitleBottomFractions[index].first) }
+
+                        SettingSwitchRow(
+                            "字幕半透明背景",
+                            subtitleBackground,
+                            { viewModel.toggleSubtitleBackground() },
+                            padding = 4.dp,
+                        )
+
+                        SectionTitle("外挂字幕")
+                        DefaultBtn(
+                            onPickSubtitle,
+                            label =
+                                if (manualSubtitleName.isBlank()) {
+                                    "选择字幕文件"
+                                } else {
+                                    "重新选择（$manualSubtitleName）"
+                                },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
 
                         SectionTitle("默认字幕")
                         SwitchRow(
@@ -1027,6 +1182,8 @@ fun CenterToast(
     val clockFormat = remember { android.text.format.DateFormat.getTimeFormat(context) }
     var currentTimeText by remember { mutableStateOf("") }
     val toast by viewModel.toastMessage.collectAsState()
+    val playWhenReady by viewModel.playWhenReady.collectAsState()
+    val isBuffering by viewModel.isBuffering.collectAsState()
 
     val progressState =
         rememberProgressStateWithTickInterval(
@@ -1065,7 +1222,7 @@ fun CenterToast(
             }
             Box(Modifier.weight(1f))
             Row(Modifier.fillMaxWidth().height(40.dp), horizontalArrangement = Arrangement.Center) {
-                if (!viewModel.isPlaying.collectAsState().value) {
+                if (!playWhenReady && !isBuffering) {
                     Box(
                         Modifier.setBackGround(bgColor = Color.Black.copy(alpha = 0.8f), padding = 8.dp),
                         contentAlignment = Alignment.Center,

@@ -4,9 +4,11 @@ import android.content.Context
 import android.graphics.Color
 import android.util.Log
 import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackGroup
@@ -15,6 +17,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.text.SubtitleStyle
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.SubtitleView
 
@@ -33,12 +36,22 @@ data class TrackOption(
  */
 @OptIn(UnstableApi::class)
 class PlayerController(context: Context) {
-    val player: ExoPlayer = ExoPlayer.Builder(context).build()
+    private val renderersFactory =
+        DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+
+    val player: ExoPlayer = ExoPlayer.Builder(context, renderersFactory).build()
     private var subtitleView: SubtitleView? = null
 
     var autoNext: Boolean = true
     var rememberSpeed: Boolean = true
     var onEnded: () -> Unit = {}
+    var onError: (PlaybackException) -> Unit = {}
+    var onBufferingChanged: (Boolean) -> Unit = {}
+
+    // 字幕显示偏好：字号倍率 / 底部留白 / 是否半透明背景
+    private var subtitleTextScale = 1.0f
+    private var subtitleBottomFraction = 0.08f
+    private var subtitleBackground = false
 
     // 用户一旦在面板里手动选过字幕，就不再自动覆盖他的选择。
     private var textTrackManuallySelected = false
@@ -47,7 +60,8 @@ class PlayerController(context: Context) {
     private val listener =
         object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED && autoNext) onEnded()
+                onBufferingChanged(playbackState == Player.STATE_BUFFERING)
+                if (playbackState == Player.STATE_ENDED) onEnded()
             }
 
             override fun onTracksChanged(tracks: Tracks) {
@@ -57,10 +71,24 @@ class PlayerController(context: Context) {
             override fun onCues(cueGroup: CueGroup) {
                 subtitleView?.setCues(cueGroup.cues)
             }
+
+            override fun onPlayerError(error: PlaybackException) {
+                Log.e("PlayerController", "playback error: ${error.errorCodeName}", error)
+                onBufferingChanged(false)
+                onError(error)
+            }
         }
 
     init {
         Log.i("PlayerController", "init")
+        player.setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build(),
+            true,
+        )
+        player.setHandleAudioBecomingNoisy(true)
         player.addListener(listener)
     }
 
@@ -84,21 +112,47 @@ class PlayerController(context: Context) {
     /** 给 Compose 播放器的字幕槽挂 SubtitleView，cue 通过 [Player.Listener.onCues] 推送。 */
     fun bindSubtitleView(view: SubtitleView) {
         subtitleView = view
-        view.setStyle(subtitleStyle())
-        view.setBottomPaddingFraction(0.08f)
+        // 保留字幕自带的颜色/位置等样式，但字号统一由用户设置决定，
+        // 否则 ASS 里写死的字号会让“字幕大小”选项失效。
+        view.setApplyEmbeddedStyles(true)
+        view.setApplyEmbeddedFontSizes(false)
+        applySubtitleStyle()
         // 绑定瞬间可能已经派发过 cue，先同步一次当前字幕。
         view.setCues(player.currentCues.cues)
+    }
+
+    fun setSubtitleStyle(
+        textScale: Float,
+        bottomFraction: Float,
+        background: Boolean,
+    ) {
+        subtitleTextScale = textScale
+        subtitleBottomFraction = bottomFraction
+        subtitleBackground = background
+        applySubtitleStyle()
+    }
+
+    private fun applySubtitleStyle() {
+        val view = subtitleView ?: return
+        view.setStyle(subtitleStyle())
+        view.setBottomPaddingFraction(subtitleBottomFraction)
+        view.setFractionalTextSize(SUBTITLE_TEXT_SIZE_FRACTION * subtitleTextScale)
     }
 
     private fun subtitleStyle(): SubtitleStyle =
         SubtitleStyle
             .Builder()
             .setForegroundColor(Color.WHITE)
-            .setBackgroundColor(Color.TRANSPARENT)
+            .setBackgroundColor(if (subtitleBackground) 0x99000000.toInt() else Color.TRANSPARENT)
             .setWindowColor(Color.TRANSPARENT)
             .setEdgeType(SubtitleStyle.EDGE_TYPE_OUTLINE)
             .setEdgeColor(Color.BLACK)
             .build()
+
+    fun retry() {
+        player.prepare()
+        player.playWhenReady = true
+    }
 
     fun release() {
         player.removeListener(listener)
@@ -108,7 +162,9 @@ class PlayerController(context: Context) {
     }
 
     fun playPause() {
-        if (player.isPlaying) player.pause() else player.play()
+        // 用播放意图而不是 isPlaying：缓冲/seek 时 isPlaying 会短暂为 false，
+        // 按这个判断会把“暂停”变成无效的 play()。
+        if (player.playWhenReady) player.pause() else player.play()
     }
 
     fun pause() {
@@ -250,8 +306,8 @@ class PlayerController(context: Context) {
     }
 
     private fun textTrackLanguageRank(format: Format): Int {
-        // 与视频同名的外挂字幕是用户自己放进目录的，优先于内嵌字幕
-        if (format.label == EXTERNAL_SUBTITLE_LABEL) return -1
+        // 与视频同名的外挂字幕 / 用户手动选的字幕，优先于内嵌字幕
+        if (format.label == EXTERNAL_SUBTITLE_LABEL || format.label == MANUAL_SUBTITLE_LABEL) return -1
         val raw =
             listOfNotNull(
                 format.language?.takeIf { it.isNotBlank() },
@@ -270,6 +326,12 @@ class PlayerController(context: Context) {
     companion object {
         /** 外挂同名字幕的标签：自动选轨时优先选它 */
         const val EXTERNAL_SUBTITLE_LABEL = "同名字幕"
+
+        /** 用户手动选择的外挂字幕标签 */
+        const val MANUAL_SUBTITLE_LABEL = "手动字幕"
+
+        /** Android 12 启动画面同款字幕字号比例，再乘以用户设置倍率 */
+        private const val SUBTITLE_TEXT_SIZE_FRACTION = 0.0533f
 
         private val TRADITIONAL_CHINESE =
             Regex(

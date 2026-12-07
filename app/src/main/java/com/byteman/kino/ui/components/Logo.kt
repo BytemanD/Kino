@@ -1,12 +1,9 @@
 package com.byteman.kino.ui.components
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,12 +52,15 @@ fun CineWallLogo(
     markColor: Color? = null,
     markBgColor: Color? = null,
     textColor: Color? = null,
-    showWord: Boolean = true
+    showWord: Boolean = true,
 ) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         CineWallMark(size = markSize, color = markColor, bgColor = markBgColor)
-        if (showWord)
+        if (showWord) {
             Text(
                 text = "Kino",
                 style =
@@ -71,5 +71,6 @@ fun CineWallLogo(
                     ),
                 color = textColor ?: MaterialTheme.colorScheme.onSurface,
             )
+        }
     }
 }
