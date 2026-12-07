@@ -6,10 +6,12 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
@@ -69,6 +71,13 @@ fun CineWallNavHost(appViewModel: AppViewModel) {
     Scaffold(
         modifier = Modifier.fillMaxWidth(),
         topBar = { TvTopNavigationBar(navController = navController) },
+        // 播放页要铺满整块屏幕，不能给系统栏留白；其它页面沿用默认安全区域
+        contentWindowInsets =
+            if (currentRoute == Routes.PLAYER) {
+                WindowInsets(0, 0, 0, 0)
+            } else {
+                ScaffoldDefaults.contentWindowInsets
+            },
     ) { innerPadding ->
         Box(Modifier.padding(innerPadding).fillMaxSize()) {
             NavHost(

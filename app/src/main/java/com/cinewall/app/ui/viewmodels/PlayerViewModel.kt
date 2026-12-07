@@ -63,6 +63,14 @@ data class SeekPreview(
     val text: String,
 )
 
+/** 长按遥控器左右键时的轻量进度指示（不显示底部控制条）。 */
+data class SeekIndicator(
+    val positionMs: Long,
+    val durationMs: Long,
+    val forward: Boolean,
+    val stepMs: Long,
+)
+
 /**
  * 播放器 ViewModel：持有 PlayerController 与全部播放状态。
  *
@@ -434,6 +442,7 @@ class PlayerViewModel(
     val loaded = _loaded.asStateFlow()
 
     override fun onCleared() {
+        stopSeek()
         persistProgressIfNeeded(force = true)
         controller.release()
         super.onCleared()
@@ -477,7 +486,15 @@ class PlayerViewModel(
     fun seek(deltaMs: Long) {
         if (deltaMs == 0L) return
         noteControlInteraction()
-        controller.player.seekTo(controller.player.currentPosition + deltaMs)
+        val total = controller.duration
+        val target =
+            (controller.player.currentPosition + deltaMs)
+                .coerceIn(0L, total.takeIf { it > 0 } ?: Long.MAX_VALUE)
+        controller.player.seekTo(target)
+        // 长按 seek 时同步刷新轻量进度条；普通按钮 seek 不显示它
+        if (seekIndicatorVisible) {
+            _seekIndicator.value = SeekIndicator(target, total, deltaMs >= 0, abs(deltaMs))
+        }
         showToast(if (deltaMs < 0) "« ${seekStep.value}s" else "${seekStep.value}s »")
     }
 
@@ -599,6 +616,26 @@ class PlayerViewModel(
         openControl()
     }
 
+    /** 进度条拖动：直接预览某个绝对位置，而不是相对偏移。 */
+    fun previewSeekTo(targetMs: Long) {
+        val total = controller.duration
+        val max = total.takeIf { it > 0 } ?: Long.MAX_VALUE
+        val target = targetMs.coerceIn(0L, max)
+        val base = seekBase ?: controller.position.also { seekBase = it }
+        _seekPreview.value =
+            SeekPreview(
+                targetMs = target,
+                deltaMs = target - base,
+                text = "${formatTime(target)} / ${formatTime(total)}",
+            )
+    }
+
+    /** 取消拖动（例如手势被系统打断），不执行 seek。 */
+    fun cancelSeekPreview() {
+        _seekPreview.value = null
+        seekBase = null
+    }
+
     fun endSeekPreview() {
         _seekPreview.value?.let { controller.seekTo(it.targetMs) }
         _seekPreview.value = null
@@ -608,6 +645,51 @@ class PlayerViewModel(
     // —— 遥控器按键 ——
 
     private var seekRepeatJob: Job? = null
+
+    /** 控制条可见时，长按方向键的判定计时 */
+    private var seekHoldJob: Job? = null
+
+    /** 是否已经进入「长按 seek」状态 */
+    private var seekHoldActive = false
+
+    // 长按 seek 时单独显示的进度条：不包含按钮、不获取焦点
+    private val _seekIndicator = MutableStateFlow<SeekIndicator?>(null)
+    val seekIndicator = _seekIndicator.asStateFlow()
+
+    private var seekIndicatorVisible = false
+    private var seekIndicatorHideJob: Job? = null
+
+    /**
+     * 开始长按 seek：收起底部控制条（避免抢焦点、露出按钮），
+     * 改为显示一条轻量进度条。
+     */
+    private fun showSeekIndicator(
+        forward: Boolean,
+        stepMs: Long,
+    ) {
+        seekIndicatorHideJob?.cancel()
+        seekIndicatorVisible = true
+        if (_showControl.value) closeControl(closeJustNow = false)
+        _seekIndicator.value =
+            SeekIndicator(
+                positionMs = controller.position,
+                durationMs = controller.duration,
+                forward = forward,
+                stepMs = stepMs,
+            )
+    }
+
+    /** 松开按键后让进度条停留一会儿再消失，方便看清最终落点。 */
+    private fun hideSeekIndicatorSoon() {
+        if (!seekIndicatorVisible) return
+        seekIndicatorHideJob?.cancel()
+        seekIndicatorHideJob =
+            viewModelScope.launch {
+                delay(700.milliseconds)
+                seekIndicatorVisible = false
+                _seekIndicator.value = null
+            }
+    }
 
     /**
      * 播放页唯一的按键入口，返回 true 表示事件已消费。
@@ -654,22 +736,61 @@ class PlayerViewModel(
         forward: Boolean,
         isDown: Boolean,
     ): Boolean {
-        val overlayVisible = _showPanel.value || _showControl.value || _episodePickerVisible.value
-        if (overlayVisible) {
-            if (!isDown) stopSeekRepeat()
+        // 配置面板 / 选集弹层打开时，方向键要留给它们做焦点移动
+        if (_showPanel.value || _episodePickerVisible.value) {
+            if (!isDown) stopSeek()
             return false
         }
+
+        // 长按成立后控制条可能已经被收起，此时必须继续由 seek 逻辑接管，
+        // 否则会掉进「控制条隐藏」分支再启动一份重复任务，导致倍速叠加。
+        if (seekHoldActive) {
+            if (!isDown) stopSeek()
+            return true
+        }
+
         val delta = (if (forward) 1 else -1) * seekStep.value * 1000L
+
+        if (_showControl.value) {
+            // 控制条可见：短按方向键仍然用于在按钮之间移动焦点，长按才进入 seek。
+            if (isDown) {
+                noteControlInteraction()
+                startSeekHold(delta)
+                return false
+            }
+            stopSeek()
+            return false
+        }
+
+        // 控制条隐藏：方向键一按下就开始快进 / 快退，并持续到松开
         if (isDown) {
             startSeekRepeat(delta)
         } else {
-            stopSeekRepeat()
+            stopSeek()
         }
         return true
     }
 
+    /** 控制条可见时的长按判定：按住超过阈值才开始 seek，避免影响短按选按钮。 */
+    private fun startSeekHold(deltaMs: Long) {
+        if (seekHoldJob != null || seekHoldActive) return
+        seekHoldJob =
+            viewModelScope.launch {
+                delay(400.milliseconds)
+                seekHoldActive = true
+                // 收起控制条，改用不抢焦点的轻量进度条
+                showSeekIndicator(deltaMs >= 0, abs(deltaMs))
+                seek(deltaMs) // 长按成立先走一步
+                while (isActive) {
+                    delay(220.milliseconds)
+                    seek(deltaMs)
+                }
+            }
+    }
+
     private fun startSeekRepeat(deltaMs: Long) {
         if (seekRepeatJob != null) return
+        showSeekIndicator(deltaMs >= 0, abs(deltaMs))
         seek(deltaMs)
         seekRepeatJob =
             viewModelScope.launch {
@@ -681,9 +802,13 @@ class PlayerViewModel(
             }
     }
 
-    private fun stopSeekRepeat() {
+    private fun stopSeek() {
+        seekHoldJob?.cancel()
+        seekHoldJob = null
         seekRepeatJob?.cancel()
         seekRepeatJob = null
+        seekHoldActive = false
+        hideSeekIndicatorSoon()
     }
 
     private var lastBackPressAt = 0L

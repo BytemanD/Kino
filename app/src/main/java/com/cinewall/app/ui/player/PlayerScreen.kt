@@ -79,19 +79,64 @@ fun PlayerScreen(
     // 返回键 / 返回手势：由 ViewModel 决定关闭弹层还是退出播放
     BackHandler { if (!viewModel.onBackPressed()) onNavigateBack() }
 
-    // 播放页窗口效果：保持亮屏 + 隐藏系统栏；离开时恢复
+    // 播放页窗口效果：保持亮屏 + 全屏隐藏系统栏（平板上的白色状态栏也一起隐藏）；
+    // 离开播放页时恢复原来的系统栏颜色 / 图标模式。
     DisposableEffect(activity) {
         val window = activity?.window
-        window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        val insets =
+        val controller =
             window?.let { win -> WindowCompat.getInsetsController(win, win.decorView) }
-        insets?.apply {
-            hide(WindowInsetsCompat.Type.systemBars())
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        val previousLightStatusBars = controller?.isAppearanceLightStatusBars
+        val previousLightNavigationBars = controller?.isAppearanceLightNavigationBars
+        val previousBarsBehavior = controller?.systemBarsBehavior
+        val previousStatusBarColor = window?.statusBarColor
+        val previousNavigationBarColor = window?.navigationBarColor
+
+        @Suppress("DEPRECATION")
+        fun hideSystemBars() {
+            window?.apply {
+                addFlags(
+                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                        WindowManager.LayoutParams.FLAG_FULLSCREEN,
+                )
+                statusBarColor = android.graphics.Color.TRANSPARENT
+                navigationBarColor = android.graphics.Color.TRANSPARENT
+            }
+            controller?.apply {
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
         }
+
+        hideSystemBars()
+
+        // 部分平板（如 HyperOS）在窗口重新获得焦点时会自己把状态栏显示回来，
+        // 这里在每次获得焦点时再隐藏一次。
+        val decorView = window?.decorView
+        val focusListener =
+            android.view.ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+                if (hasFocus) hideSystemBars()
+            }
+        decorView?.viewTreeObserver?.addOnWindowFocusChangeListener(focusListener)
+
         onDispose {
-            window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-            insets?.show(WindowInsetsCompat.Type.systemBars())
+            decorView?.viewTreeObserver?.removeOnWindowFocusChangeListener(focusListener)
+            @Suppress("DEPRECATION")
+            window?.apply {
+                clearFlags(
+                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
+                        WindowManager.LayoutParams.FLAG_FULLSCREEN,
+                )
+                statusBarColor = previousStatusBarColor ?: android.graphics.Color.TRANSPARENT
+                navigationBarColor = previousNavigationBarColor ?: android.graphics.Color.TRANSPARENT
+            }
+            controller?.apply {
+                isAppearanceLightStatusBars = previousLightStatusBars ?: false
+                isAppearanceLightNavigationBars = previousLightNavigationBars ?: false
+                previousBarsBehavior?.let { systemBarsBehavior = it }
+                show(WindowInsetsCompat.Type.systemBars())
+            }
         }
     }
 
@@ -182,6 +227,7 @@ private fun PlaybackContent(viewModel: PlayerViewModel) {
     val adjustment by viewModel.adjustment.collectAsState()
     val showPanel by viewModel.showPanel.collectAsState()
     val showControl by viewModel.showControl.collectAsState()
+    val seekIndicator by viewModel.seekIndicator.collectAsState()
     val episodePickerVisible by viewModel.episodePickerVisible.collectAsState()
     val controlInteractionTick by viewModel.controlInteractionTick.collectAsState()
     val brightness by viewModel.brightness.collectAsState()
@@ -197,6 +243,14 @@ private fun PlaybackContent(viewModel: PlayerViewModel) {
 
     LaunchedEffect(Unit) {
         withFrameNanos { viewModel.rootFocus.value.requestFocus() }
+    }
+
+    // 控制条 / 面板 / 选集弹层都关闭后，把焦点还回播放器根节点，
+    // 否则焦点可能停留在已经移出组合的按钮上，导致方向键收不到事件。
+    LaunchedEffect(showControl, showPanel, episodePickerVisible) {
+        if (!showControl && !showPanel && !episodePickerVisible) {
+            withFrameNanos { viewModel.rootFocus.value.requestFocus() }
+        }
     }
 
     // 换集时保存上一集进度；播放器本身由 ViewModel 持有，不在这里释放
@@ -216,6 +270,8 @@ private fun PlaybackContent(viewModel: PlayerViewModel) {
     ) {
         VideoPlayer(viewModel)
         CenterToast(viewModel)
+        // 长按遥控器快进 / 快退时的轻量进度条（不显示控制条）
+        SeekIndicatorBar(seekIndicator, modifier = Modifier.fillMaxSize())
 
         AnimatedVisibility(
             visible = showPanel,

@@ -5,9 +5,11 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -39,7 +41,6 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -55,9 +56,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
@@ -86,6 +88,7 @@ import com.cinewall.app.ui.components.setBackGround
 import com.cinewall.app.ui.components.tvTouchClick
 import com.cinewall.app.ui.theme.onColor
 import com.cinewall.app.ui.viewmodels.PlayerViewModel
+import com.cinewall.app.ui.viewmodels.SeekIndicator
 import kotlinx.coroutines.delay
 import java.util.Date
 import kotlin.math.abs
@@ -482,7 +485,10 @@ fun EpisodePickerDialog(
     }
 }
 
-/** 可点击/拖动，也支持遥控器左右键快进退的进度条（高度减半）。 */
+/**
+ * 带圆形滑块的进度条：支持手指点击跳转、按住拖动预览进度。
+ * 不获取焦点，遥控器左右键仍由播放页根节点统一处理（短按移焦点 / 长按连续 seek）。
+ */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 fun ProcessBar(viewModel: PlayerViewModel) {
@@ -493,8 +499,14 @@ fun ProcessBar(viewModel: PlayerViewModel) {
         )
     val duration = progressState.durationMs
     val position = progressState.currentPositionMs
+    val primary = MaterialTheme.colorScheme.primary
 
-    val fraction = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    // 拖动中的比例；非空时进度和左侧时间都跟随手指，而不是播放器当前位置
+    var dragFraction by remember { mutableStateOf<Float?>(null) }
+    val fraction =
+        dragFraction ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val displayPosition = dragFraction?.let { (it * duration).toLong() } ?: position
+
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -502,24 +514,183 @@ fun ProcessBar(viewModel: PlayerViewModel) {
     ) {
         Box(Modifier.width(50.dp), contentAlignment = Alignment.CenterStart) {
             LabelText(
-                formatTime(progressState.currentPositionMs),
+                formatTime(displayPosition),
                 Modifier.width(50.dp),
                 color = Color.White,
             )
         }
-        LinearProgressIndicator(
-            progress = { fraction },
-            strokeCap = StrokeCap.Butt,
-            drawStopIndicator = {},
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .height(8.dp),
-            color = MaterialTheme.colorScheme.primary,
-        )
+        Box(
+            Modifier
+                .weight(1f)
+                .height(28.dp)
+                .pointerInput(duration) {
+                    if (duration <= 0) return@pointerInput
+                    val inset = 7.dp.toPx()
+                    val usable = (size.width - inset * 2).coerceAtLeast(1f)
+                    detectTapGestures { offset ->
+                        val target = (((offset.x - inset) / usable).coerceIn(0f, 1f) * duration).toLong()
+                        viewModel.startSeekPreview()
+                        viewModel.previewSeekTo(target)
+                        viewModel.endSeekPreview()
+                        viewModel.noteControlInteraction()
+                    }
+                }
+                .pointerInput(duration) {
+                    if (duration <= 0) return@pointerInput
+                    val inset = 7.dp.toPx()
+                    val usable = (size.width - inset * 2).coerceAtLeast(1f)
+                    fun fractionAt(x: Float) = ((x - inset) / usable).coerceIn(0f, 1f)
+                    detectDragGestures(
+                        onDragStart = { offset ->
+                            val f = fractionAt(offset.x)
+                            dragFraction = f
+                            viewModel.startSeekPreview()
+                            viewModel.previewSeekTo((f * duration).toLong())
+                            viewModel.noteControlInteraction()
+                        },
+                        onDrag = { change, _ ->
+                            change.consume()
+                            val f = fractionAt(change.position.x)
+                            dragFraction = f
+                            viewModel.previewSeekTo((f * duration).toLong())
+                            viewModel.noteControlInteraction()
+                        },
+                        onDragEnd = {
+                            viewModel.endSeekPreview()
+                            dragFraction = null
+                        },
+                        onDragCancel = {
+                            viewModel.cancelSeekPreview()
+                            dragFraction = null
+                        },
+                    )
+                },
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val centerY = size.height / 2f
+                val trackHeight = 6.dp.toPx()
+                val thumbRadius = if (dragFraction != null) 8.dp.toPx() else 7.dp.toPx()
+                val inset = 7.dp.toPx()
+                val usable = (size.width - inset * 2).coerceAtLeast(1f)
+                val centerX = inset + fraction * usable
+                val trackTop = centerY - trackHeight / 2f
+                val radius = CornerRadius(trackHeight / 2f)
+
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.22f),
+                    topLeft = Offset(inset, trackTop),
+                    size = Size(usable, trackHeight),
+                    cornerRadius = radius,
+                )
+                if (centerX > inset) {
+                    drawRoundRect(
+                        color = primary,
+                        topLeft = Offset(inset, trackTop),
+                        size = Size(centerX - inset, trackHeight),
+                        cornerRadius = radius,
+                    )
+                }
+                if (dragFraction != null) {
+                    drawCircle(
+                        color = primary.copy(alpha = 0.35f),
+                        radius = thumbRadius * 1.7f,
+                        center = Offset(centerX, centerY),
+                    )
+                }
+                drawCircle(
+                    color = Color.White,
+                    radius = thumbRadius,
+                    center = Offset(centerX, centerY),
+                )
+                drawCircle(
+                    color = primary,
+                    radius = thumbRadius * 0.5f,
+                    center = Offset(centerX, centerY),
+                )
+            }
+        }
         Box(Modifier.width(50.dp), contentAlignment = Alignment.CenterEnd) {
             LabelText(
-                formatTime(progressState.durationMs),
+                formatTime(duration),
+                color = Color.White,
+            )
+        }
+    }
+}
+
+/**
+ * 长按遥控器快进 / 快退时显示的轻量进度条。
+ * 只有时间和进度，不包含按钮、不获取焦点，避免和控制条抢方向键。
+ */
+@Composable
+fun SeekIndicatorBar(
+    indicator: SeekIndicator?,
+    modifier: Modifier = Modifier,
+) {
+    if (indicator == null) return
+    val duration = indicator.durationMs.takeIf { it > 0 }
+    val fraction =
+        if (duration != null) {
+            (indicator.positionMs.toFloat() / duration).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+    val primary = MaterialTheme.colorScheme.primary
+
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 48.dp)
+                .padding(bottom = 28.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color.Black.copy(alpha = 0.55f))
+                .padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            LabelText(
+                formatTime(indicator.positionMs),
+                Modifier.width(50.dp),
+                color = Color.White,
+            )
+            Canvas(Modifier.weight(1f).height(18.dp)) {
+                val centerY = size.height / 2f
+                val trackHeight = 5.dp.toPx()
+                val thumbRadius = 7.dp.toPx()
+                val usable = (size.width - thumbRadius * 2).coerceAtLeast(1f)
+                val centerX = thumbRadius + fraction * usable
+                val trackTop = centerY - trackHeight / 2f
+                val radius = CornerRadius(trackHeight / 2f)
+
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.22f),
+                    topLeft = Offset(thumbRadius, trackTop),
+                    size = Size(usable, trackHeight),
+                    cornerRadius = radius,
+                )
+                if (centerX > thumbRadius) {
+                    drawRoundRect(
+                        color = primary,
+                        topLeft = Offset(thumbRadius, trackTop),
+                        size = Size(centerX - thumbRadius, trackHeight),
+                        cornerRadius = radius,
+                    )
+                }
+                drawCircle(
+                    color = Color.White,
+                    radius = thumbRadius,
+                    center = Offset(centerX, centerY),
+                )
+                drawCircle(
+                    color = primary,
+                    radius = thumbRadius * 0.5f,
+                    center = Offset(centerX, centerY),
+                )
+            }
+            LabelText(
+                if (duration != null) formatTime(duration) else "--:--",
+                Modifier.width(50.dp),
                 color = Color.White,
             )
         }
