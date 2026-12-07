@@ -16,13 +16,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.MaterialTheme
 import com.cinewall.app.config.ConfigLoader
+import com.cinewall.app.ui.components.CineWallMark
 import com.cinewall.app.ui.navigation.CineWallNavHost
 import com.cinewall.app.ui.navigation.LoadingPage
 import com.cinewall.app.ui.screen.WelcomeScreen
@@ -82,9 +85,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } else {
+                // 主题/配置仍在读取：显示 LOGO，避免启动时长时间黑屏
                 Box(
                     Modifier.fillMaxSize().background(Color.Black),
-                ) { }
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CineWallMark(size = 160.dp, bgColor = Color.Black)
+                }
             }
         }
     }

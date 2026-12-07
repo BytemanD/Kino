@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 启动窗口：深色背景 + 居中的 Kino LOGO（Android 11 及以下由 windowBackground 显示） -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@color/color_background" />
+    <item
+        android:width="200dp"
+        android:height="283dp"
+        android:drawable="@drawable/kino_mark"
+        android:gravity="center" />
+</layer-list>
