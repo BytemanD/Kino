@@ -60,12 +60,13 @@ fun ChipGroup(
                         onChanged(selected)
                     }),
                 content = { Text(label) },
-                colors = FilterChipDefaults.colors(
-                    selectedContentColor = Color.White,
-                    selectedContainerColor = MaterialTheme.colorScheme.secondary,
-                    focusedSelectedContentColor = Color.White,
-                    focusedSelectedContainerColor = MaterialTheme.colorScheme.secondary
-                ),
+                colors =
+                    FilterChipDefaults.colors(
+                        selectedContentColor = Color.White,
+                        selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                        focusedSelectedContentColor = Color.White,
+                        focusedSelectedContainerColor = MaterialTheme.colorScheme.secondary,
+                    ),
             )
             Spacer(Modifier.width(1.dp))
         }

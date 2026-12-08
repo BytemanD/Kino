@@ -1,9 +1,9 @@
 @file:Suppress("DEPRECATION")
 
-import java.util.Properties
-import java.io.FileInputStream
 import com.android.build.gradle.api.ApkVariantOutput
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.FileInputStream
+import java.util.Properties
 
 plugins {
     id("com.android.application")

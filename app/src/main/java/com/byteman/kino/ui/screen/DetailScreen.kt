@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Button
-import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Surface
@@ -49,7 +48,6 @@ import com.byteman.kino.repository.MediaRepository
 import com.byteman.kino.ui.components.DefaultBtn
 import com.byteman.kino.ui.components.Description
 import com.byteman.kino.ui.components.IconBtn
-import com.byteman.kino.ui.components.LabelText
 import com.byteman.kino.ui.components.StaticChip
 import com.byteman.kino.ui.components.Tag
 import com.byteman.kino.ui.components.TextSize

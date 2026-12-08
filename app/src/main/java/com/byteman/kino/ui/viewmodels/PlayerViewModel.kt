@@ -581,7 +581,10 @@ class PlayerViewModel(
                 _isPlaying.value = isPlaying
             }
 
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            override fun onPlayWhenReadyChanged(
+                playWhenReady: Boolean,
+                reason: Int,
+            ) {
                 _playWhenReady.value = playWhenReady
             }
 

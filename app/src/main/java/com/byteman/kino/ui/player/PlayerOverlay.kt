@@ -75,7 +75,6 @@ import androidx.tv.material3.Glow
 import androidx.tv.material3.Icon
 import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
-import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
 import com.byteman.kino.ui.components.BodyText
 import com.byteman.kino.ui.components.BtnSize
@@ -85,7 +84,6 @@ import com.byteman.kino.ui.components.LabelText
 import com.byteman.kino.ui.components.SelectableRow
 import com.byteman.kino.ui.components.SettingSwitchRow
 import com.byteman.kino.ui.components.TextSize
-import com.byteman.kino.ui.components.TitleText
 import com.byteman.kino.ui.components.bindKeyEvents
 import com.byteman.kino.ui.components.setBackGround
 import com.byteman.kino.ui.components.tvTouchClick
@@ -981,7 +979,7 @@ fun SettingsMenu(
                             "字幕半透明背景",
                             subtitleBackground,
                             { viewModel.toggleSubtitleBackground() },
-                            padding = 8.dp
+                            padding = 8.dp,
                         )
 
                         SectionTitle("外挂字幕")
@@ -1001,7 +999,7 @@ fun SettingsMenu(
                             "自动加载同名字幕",
                             viewModel.autoSubtitle.collectAsState().value,
                             onCheckedChange = { v -> viewModel.setAutoSubtitle(v) },
-                            padding = 8.dp
+                            padding = 8.dp,
                         )
                     }
                     3 -> {
@@ -1054,7 +1052,7 @@ private fun ChoiceGrid(
                             selectedContentColor = Color.White,
                             selectedContainerColor = MaterialTheme.colorScheme.secondary,
                             focusedSelectedContentColor = Color.White,
-                            focusedSelectedContainerColor = MaterialTheme.colorScheme.secondary
+                            focusedSelectedContainerColor = MaterialTheme.colorScheme.secondary,
                         ),
                     modifier =
                         Modifier.tvTouchClick {
@@ -1146,7 +1144,6 @@ private fun StepperRow(
         IconBtn(Icons.Filled.Add, { onDelta(0.05f) })
     }
 }
-
 
 @SuppressLint("DefaultLocale")
 fun formatTime(ms: Long): String {

@@ -46,7 +46,6 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
-import androidx.tv.material3.contentColorFor
 import com.byteman.kino.config.ConfigLoader
 import com.byteman.kino.model.TmdbLanguage
 import com.byteman.kino.ui.components.Alert
@@ -277,8 +276,10 @@ fun SettingsScreen(
                             Card(
                                 requestRemove,
                                 scale = CardDefaults.scale(focusedScale = 1.02f),
-                                glow = CardDefaults.glow(
-                                    focusedGlow = Glow(MaterialTheme.colorScheme.secondary, 16.dp)),
+                                glow =
+                                    CardDefaults.glow(
+                                        focusedGlow = Glow(MaterialTheme.colorScheme.secondary, 16.dp),
+                                    ),
                                 modifier =
                                     Modifier
                                         .fillMaxSize()

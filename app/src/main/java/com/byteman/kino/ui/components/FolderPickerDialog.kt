@@ -242,7 +242,7 @@ fun FolderPickerDialog(
                                                         "${LocalFolderBrowser.formatSize(volume.freeBytes)} 可用"
                                                     } else {
                                                         ""
-                                                    }
+                                                    },
                                                 )
                                             }
                                         }

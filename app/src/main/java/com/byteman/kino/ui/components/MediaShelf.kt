@@ -19,7 +19,6 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Glow
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
-import androidx.tv.material3.Text
 import com.byteman.kino.model.MediaItem
 import com.byteman.kino.model.PlaybackProgress
 
@@ -42,12 +41,12 @@ fun MediaShelf(
             HeadlineText(
                 title,
                 color = MaterialTheme.colorScheme.onSurface,
-                size = TextSize.Small
+                size = TextSize.Small,
             )
             HeadlineText(
                 title,
 //                color = MaterialTheme.colorScheme.onSurface,
-                size = TextSize.Small
+                size = TextSize.Small,
             )
             Spacer(Modifier.weight(1f))
             if (onSeeAll != null) {

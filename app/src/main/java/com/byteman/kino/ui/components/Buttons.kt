@@ -52,10 +52,11 @@ fun IconBtn(
         onClick = onClick,
         enabled = enabled,
         interactionSource = interactionSource,
-        modifier = modifier
-            .padding(padding)
-            .size(btnSize)
-            .tvTouchClick(onClick),
+        modifier =
+            modifier
+                .padding(padding)
+                .size(btnSize)
+                .tvTouchClick(onClick),
         colors =
             if (bgColor == null) {
                 IconButtonDefaults.colors()
@@ -97,10 +98,15 @@ fun DefaultBtn(
         modifier = modifier.tvTouchClick { if (enabled) onClick() },
         scale = ButtonDefaults.scale(focusedScale = 1.05f),
         glow = ButtonDefaults.glow(focusedGlow = Glow(MaterialTheme.colorScheme.secondary, 16.dp)),
-        colors = if (bgColor != null) ButtonDefaults.colors(
-            contentColor = MaterialTheme.colorScheme.contentColorFor(bgColor),
-            containerColor = bgColor,
-        ) else ButtonDefaults.colors(),
+        colors =
+            if (bgColor != null) {
+                ButtonDefaults.colors(
+                    contentColor = MaterialTheme.colorScheme.contentColorFor(bgColor),
+                    containerColor = bgColor,
+                )
+            } else {
+                ButtonDefaults.colors()
+            },
     ) {
         if (icon != null) {
             Icon(
