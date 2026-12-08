@@ -61,9 +61,10 @@ fun SelectableRow(
                 },
                 colors =
                     FilterChipDefaults.colors(
-                        containerColor = Color.Transparent,
+//                        containerColor = Color.Transparent,
                         selectedContentColor = Color.White,
                         selectedContainerColor = color,
+//                        focusedSelectedContentColor = Color.White,
                         focusedSelectedContentColor = Color.White,
                         focusedSelectedContainerColor = color,
                     ),

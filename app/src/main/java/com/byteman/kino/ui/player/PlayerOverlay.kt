@@ -73,6 +73,7 @@ import androidx.tv.material3.FilterChip
 import androidx.tv.material3.FilterChipDefaults
 import androidx.tv.material3.Glow
 import androidx.tv.material3.Icon
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Switch
 import androidx.tv.material3.Text
@@ -1050,7 +1051,10 @@ private fun ChoiceGrid(
                     },
                     colors =
                         FilterChipDefaults.colors(
+                            selectedContentColor = Color.White,
                             selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                            focusedSelectedContentColor = Color.White,
+                            focusedSelectedContainerColor = MaterialTheme.colorScheme.secondary
                         ),
                     modifier =
                         Modifier.tvTouchClick {
@@ -1058,7 +1062,7 @@ private fun ChoiceGrid(
                             onChanged(selected)
                         },
                 ) {
-                    LabelText(item.first)
+                    LabelText(item.first, color = LocalContentColor.current)
                 }
             }
         }

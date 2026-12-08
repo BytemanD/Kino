@@ -39,7 +39,6 @@ import com.byteman.kino.ui.viewmodels.AppViewModel
 import com.byteman.kino.ui.viewmodels.LibraryViewModel
 import com.byteman.kino.ui.viewmodels.activityViewModel
 
-@OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun LibraryScreen(
     appViewModel: AppViewModel,
@@ -156,10 +155,7 @@ private fun BottomBar(
     Row(
         Modifier.fillMaxWidth()
             .background(MaterialTheme.colorScheme.background)
-            .padding(horizontal = 24.dp, vertical = 8.dp)
-
-        ,
-//        horizontalArrangement = Arrangement.Center,
+            .padding(horizontal = 24.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {}

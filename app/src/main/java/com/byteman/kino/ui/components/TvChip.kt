@@ -13,11 +13,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.ExperimentalTvMaterial3Api
 import androidx.tv.material3.FilterChip
+import androidx.tv.material3.FilterChipDefaults
 import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
@@ -58,6 +60,12 @@ fun ChipGroup(
                         onChanged(selected)
                     }),
                 content = { Text(label) },
+                colors = FilterChipDefaults.colors(
+                    selectedContentColor = Color.White,
+                    selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                    focusedSelectedContentColor = Color.White,
+                    focusedSelectedContainerColor = MaterialTheme.colorScheme.secondary
+                ),
             )
             Spacer(Modifier.width(1.dp))
         }
