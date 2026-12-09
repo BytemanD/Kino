@@ -112,12 +112,6 @@ class ConfigViewModel(
             SharingStarted.Eagerly,
             rep.playbackLongPressSpeed.default,
         )
-    val playbackSeekStepSeconds =
-        rep.playbackSeekStepSeconds.get().stateIn(
-            viewModelScope,
-            SharingStarted.Eagerly,
-            rep.playbackSeekStepSeconds.default,
-        )
     val playbackScaleMode =
         rep.playbackScaleMode.get().stateIn(
             viewModelScope,
@@ -188,12 +182,6 @@ class ConfigViewModel(
     fun updatePlaybackLongPressSpeed(value: Float) {
         viewModelScope.launch {
             rep.playbackLongPressSpeed.set(value)
-        }
-    }
-
-    fun updatePlaybackSeekStepSeconds(value: Int) {
-        viewModelScope.launch {
-            rep.playbackSeekStepSeconds.set(value)
         }
     }
 

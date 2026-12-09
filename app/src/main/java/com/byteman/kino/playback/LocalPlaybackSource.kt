@@ -29,7 +29,7 @@ class LocalPlaybackSource(
     override suspend fun loadProgress(mediaId: String): PlaybackProgress =
         mediaRepository.loadPlaybackProgress(mediaId)
 
-    override suspend fun saveProgress(
+    override fun saveProgress(
         mediaId: String,
         positionMs: Long,
         durationMs: Long,

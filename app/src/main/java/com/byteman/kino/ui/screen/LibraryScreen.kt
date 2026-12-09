@@ -10,10 +10,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +59,9 @@ fun LibraryScreen(
     val items by viewModel.items.collectAsStateWithLifecycle()
     val kind by viewModel.kind.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
+    val query by viewModel.query.collectAsStateWithLifecycle()
+    val filter by viewModel.filter.collectAsStateWithLifecycle()
+    val progressByCard by viewModel.progressByCard.collectAsStateWithLifecycle()
     val status by viewModel.status.collectAsStateWithLifecycle()
     val scanning by viewModel.scanning.collectAsStateWithLifecycle()
     val scraping by viewModel.scraping.collectAsStateWithLifecycle()
@@ -86,11 +97,21 @@ fun LibraryScreen(
                     enabled = !scanning && !scraping,
                 )
             }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ChipGroup(
+                    viewModel.sortLabels,
+                    onChanged = { v -> viewModel.selectSort(v) },
+                    label = "排序:",
+                    defaultSelected = sort,
+                )
+                Spacer(Modifier.weight(1f))
+                SearchField(query, onQueryChange = { viewModel.updateQuery(it) })
+            }
             ChipGroup(
-                viewModel.sortLabels,
-                onChanged = { v -> viewModel.selectSort(v) },
-                label = "排序:",
-                defaultSelected = sort,
+                viewModel.filterLabels,
+                onChanged = { v -> viewModel.selectFilter(v) },
+                label = "筛选:",
+                defaultSelected = filter,
             )
             if (items.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -100,10 +121,10 @@ fun LibraryScreen(
                         onScan = { viewModel.scan() },
                         title = "这里还没有内容",
                         description =
-                            if (!folders) {
-                                "添加一个媒体目录，Kino 会自动扫描视频并整理海报墙。"
-                            } else {
-                                "没有符合当前筛选条件的条目，试试重新扫描。"
+                            when {
+                                !folders -> "添加一个媒体目录，Kino 会自动扫描视频并整理海报墙。"
+                                query.isNotBlank() -> "没有匹配「${query.trim()}」的条目，试试其它关键字。"
+                                else -> "没有符合当前筛选条件的条目，试试重新扫描。"
                             },
                     )
                 }
@@ -116,10 +137,13 @@ fun LibraryScreen(
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     items(items, key = { it.id }) { item ->
+                        val progress = progressByCard[item.id]
                         TvPosterCard(
                             item = item,
                             width = 148.dp,
                             showMeta = false,
+                            watchFraction = progress?.fraction ?: 0f,
+                            completed = progress?.completed == true,
                             onClick = { onOpenDetail(item) },
                         )
                     }
@@ -166,4 +190,28 @@ private fun BottomBar(
             LabelText(status)
         }
     }
+}
+
+/** 媒体库搜索框：匹配刮削标题 / 文件名；有关键字时显示一键清空。 */
+@Composable
+private fun SearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = { LabelText("搜索片名…") },
+        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(Icons.Default.Close, contentDescription = "清空搜索")
+                }
+            }
+        },
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium,
+        modifier = Modifier.width(300.dp).heightIn(min = 52.dp),
+    )
 }

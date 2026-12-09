@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
@@ -27,6 +28,7 @@ import com.byteman.kino.ui.player.TrackOption
 import com.byteman.kino.ui.player.formatTime
 import com.byteman.kino.utils.SubtitleFinder
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,6 +39,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
@@ -78,6 +81,12 @@ data class PlaybackErrorInfo(
     val canRetry: Boolean = true,
 )
 
+/** 播放中的媒体信息（视频/音频的编码与规格），设置面板「媒体信息」展示。 */
+data class MediaInfo(
+    val video: String?,
+    val audio: String?,
+)
+
 /** 一集播放结束后的下一集倒计时。 */
 data class NextEpisodePrompt(
     val label: String,
@@ -99,7 +108,12 @@ class PlayerViewModel(
     initialMediaId: String,
 ) : ViewModel() {
     private val appContext = appContext.applicationContext
-    val controller = PlayerController(appContext)
+
+    // 字幕时间轴偏移（毫秒）：正值延后、负值提前；声明在 controller 之前，字幕解析工厂每次解析时读取
+    private val _subtitleOffsetMs = MutableStateFlow(0L)
+    val subtitleOffsetMs = _subtitleOffsetMs.asStateFlow()
+
+    val controller = PlayerController(appContext, subtitleOffsetUs = { _subtitleOffsetMs.value * 1000 })
 
     val episodes = MutableStateFlow<List<MediaItem>>(emptyList())
 
@@ -115,7 +129,6 @@ class PlayerViewModel(
     val menuFocus = _menuFocus.asStateFlow()
 
     private val _isPlaying = MutableStateFlow(false)
-    val isPlaying = _isPlaying.asStateFlow()
 
     /** 播放意图：缓冲、seek 期间仍为 true，只有用户暂停/失去音频焦点才为 false。 */
     private val _playWhenReady = MutableStateFlow(false)
@@ -145,7 +158,7 @@ class PlayerViewModel(
     }
 
     private val _panelInteractionTick = MutableStateFlow(0)
-    val panelInteractionTick = _panelInteractionTick.asStateFlow()
+//    val panelInteractionTick = _panelInteractionTick.asStateFlow()
 
     fun notePanelInteraction() {
         _panelInteractionTick.value++
@@ -169,7 +182,7 @@ class PlayerViewModel(
     }
 
     private val _closeControlJustNow = MutableStateFlow(false)
-    val closeControlJustNow = _closeControlJustNow.asStateFlow()
+//    val closeControlJustNow = _closeControlJustNow.asStateFlow()
 
     fun setCloseControlJustNow(v: Boolean) {
         _closeControlJustNow.value = v
@@ -254,11 +267,6 @@ class PlayerViewModel(
             return
         }
         switchToEpisode(id)
-    }
-
-    /** 播放结束自动续播下一集；没有下一集时什么都不做。 */
-    fun autoPlayNext() {
-        nextEpisodeId?.let { switchToEpisode(it) }
     }
 
     private fun startNextEpisodeCountdown(
@@ -381,9 +389,9 @@ class PlayerViewModel(
     ) {
         val id = currentMedia.value?.id ?: return
         if (positionMs <= 0L && durationMs <= 0L) return
-        viewModelScope.launch {
-            playbackSource.saveProgress(id, positionMs, durationMs)
-        }
+        // 直接同步调用（内部是 SharedPreferences.apply，主线程安全）：
+        // onCleared 时 viewModelScope 已取消，launch 的协程根本不会执行。
+        playbackSource.saveProgress(id, positionMs, durationMs)
     }
 
     fun persistProgressIfNeeded(force: Boolean = false) {
@@ -542,6 +550,37 @@ class PlayerViewModel(
         )
     }
 
+    // —— 字幕时间轴微调 ——
+
+    /** 偏移改动需要字幕重新解析才生效；连续点按只保留最后一次重新挂载 */
+    private var offsetRemountJob: Job? = null
+
+    /**
+     * 平移字幕时间轴（外挂 + 内嵌字幕共用这条解码路径）。
+     * 改完短暂防抖后，保持当前进度重新挂载当前媒体，让新偏移生效。
+     */
+    fun adjustSubtitleOffset(deltaMs: Long) {
+        val next = (_subtitleOffsetMs.value + deltaMs).coerceIn(-30_000L, 30_000L)
+        if (next == _subtitleOffsetMs.value) return
+        _subtitleOffsetMs.value = next
+        showToast(
+            when {
+                next == 0L -> "字幕偏移已复位"
+                deltaMs > 0 -> "字幕延后 ${abs(deltaMs) / 1000.0} 秒"
+                else -> "字幕提前 ${abs(deltaMs) / 1000.0} 秒"
+            },
+        )
+        // 没有字幕轨时改偏移没有意义，不需要重挂
+        if (controller.player.currentTracks.groups.none { it.type == C.TRACK_TYPE_TEXT }) return
+        offsetRemountJob?.cancel()
+        offsetRemountJob =
+            viewModelScope.launch {
+                delay(600.milliseconds)
+                val media = _currentMedia.value ?: return@launch
+                startPlay(media, startPositionMs = controller.position)
+            }
+    }
+
     /** 用户从系统文件选择器里挑了一个字幕：保持当前进度重新挂载媒体。 */
     fun setManualSubtitle(uri: Uri) {
         val media = _currentMedia.value ?: return
@@ -572,6 +611,84 @@ class PlayerViewModel(
         _textTracks.value = controller.trackOptions(C.TRACK_TYPE_TEXT)
         _audioTracks.value = controller.trackOptions(C.TRACK_TYPE_AUDIO)
     }
+
+    // —— 播放中的媒体信息 ——
+
+    private val _mediaInfo = MutableStateFlow<MediaInfo?>(null)
+    val mediaInfo = _mediaInfo.asStateFlow()
+
+    @OptIn(UnstableApi::class)
+    private fun refreshMediaInfo() {
+        val player = controller.player
+        _mediaInfo.value =
+            MediaInfo(
+                video =
+                    describeFormat(player.videoFormat) { format ->
+                        buildList {
+                            if (format.width > 0 && format.height > 0) add("${format.width}×${format.height}")
+                            codecName(format.sampleMimeType)?.let { add(it) }
+                            if (format.frameRate > 0f) add("${format.frameRate.roundToInt()}fps")
+                            format.colorInfo?.let { color ->
+                                when (color.colorTransfer) {
+                                    C.COLOR_TRANSFER_ST2084 -> add("HDR10")
+                                    C.COLOR_TRANSFER_HLG -> add("HLG")
+                                    else -> add("HLG")
+                                }
+                            }
+                        }
+                    },
+                audio =
+                    describeFormat(player.audioFormat) { format ->
+                        buildList {
+                            codecName(format.sampleMimeType)?.let { add(it) }
+                            format.channelCount.takeIf { it > 0 }?.let { add(channelText(it)) }
+                            format.sampleRate.takeIf { it > 0 }?.let { add("${it / 1000}kHz") }
+                            format.bitrate.takeIf { it > 0 }?.let { add(bitrateText(it)) }
+                        }
+                    },
+            )
+    }
+
+    private fun describeFormat(
+        format: Format?,
+        describe: (Format) -> List<String>,
+    ): String? = format?.let { f -> describe(f).takeIf { it.isNotEmpty() }?.joinToString(" · ") }
+
+    private fun bitrateText(bps: Int): String =
+        if (bps >= 1_000_000) "%.1f Mbps".format(bps / 1_000_000f) else "${bps / 1000} kbps"
+
+    private fun channelText(count: Int): String =
+        when (count) {
+            1 -> "单声道"
+            2 -> "立体声"
+            6 -> "5.1"
+            8 -> "7.1"
+            else -> "${count}ch"
+        }
+
+    private fun codecName(mime: String?): String? =
+        when (mime) {
+            "video/hevc" -> "HEVC"
+            "video/avc" -> "H.264"
+            "video/av01" -> "AV1"
+            "video/mp4v-es" -> "MPEG-4"
+            "video/x-vnd.on2.vp9" -> "VP9"
+            "video/x-vnd.on2.vp8" -> "VP8"
+            "video/dolby-vision" -> "杜比视界"
+            "audio/aac" -> "AAC"
+            "audio/ac3" -> "AC-3"
+            "audio/eac3" -> "E-AC-3"
+            "audio/ac4" -> "AC-4"
+            "audio/opus" -> "Opus"
+            "audio/flac" -> "FLAC"
+            "audio/vnd.dts" -> "DTS"
+            "audio/vnd.dts.hd" -> "DTS-HD"
+            "audio/vnd.dolby.mlp" -> "TrueHD"
+            "audio/mpeg" -> "MP3"
+            "audio/raw" -> "PCM"
+            null -> null
+            else -> mime.substringAfter('/').uppercase()
+        }
 
     fun selectTextTrack(option: TrackOption) {
         controller.selectTrack(C.TRACK_TYPE_TEXT, option)
@@ -1065,17 +1182,23 @@ class PlayerViewModel(
         startPositionMs: Long? = null,
     ) {
         _playbackError.value = null
+        _mediaInfo.value = null
         val builder = ExoMediaItem.Builder().setUri(media.filePath)
         // 自动挂载与视频同名的同目录外挂字幕（设置可关）
         val subtitles = mutableListOf<ExoMediaItem.SubtitleConfiguration>()
         if (autoSubtitle.value && !playbackSource.isOnline) {
-            SubtitleFinder.find(appContext, media.filePath, media.fileName)?.let { subtitle ->
+            // 列目录（SAF 下每个文件都是跨进程调用）可能很慢，不能挡住主线程
+            val subtitle =
+                withContext(Dispatchers.IO) {
+                    SubtitleFinder.find(appContext, media.filePath, media.fileName)
+                }
+            subtitle?.let {
                 subtitles +=
-                    ExoMediaItem.SubtitleConfiguration.Builder(subtitle.uri)
-                        .setMimeType(subtitle.mimeType)
+                    ExoMediaItem.SubtitleConfiguration.Builder(it.uri)
+                        .setMimeType(it.mimeType)
                         .setLabel(PlayerController.EXTERNAL_SUBTITLE_LABEL)
                         .build()
-                Log.i("PlayerViewModel", "attach subtitle: ${subtitle.uri}")
+                Log.i("PlayerViewModel", "attach subtitle: ${it.uri}")
             }
         }
         manualSubtitle?.let { subtitle ->
@@ -1115,6 +1238,7 @@ class PlayerViewModel(
         controller.onEnded = { onPlaybackEnded() }
         controller.onError = { error -> onPlayerError(error) }
         controller.onBufferingChanged = { buffering -> _isBuffering.value = buffering }
+        controller.onFormatsChanged = { refreshMediaInfo() }
         viewModelScope.launch {
             playbackAutoNext.collect { controller.autoNext = it }
         }
@@ -1125,6 +1249,9 @@ class PlayerViewModel(
         // 只依赖 mediaId：刮削或扫描带来的数据刷新不会触发重播。
         viewModelScope.launch {
             mediaIdFlow.collect { id ->
+                // 换集后字幕偏移重新开始，重挂任务也作废
+                offsetRemountJob?.cancel()
+                _subtitleOffsetMs.value = 0L
                 loadMedia(id)
             }
         }

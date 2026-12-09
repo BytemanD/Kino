@@ -2,6 +2,7 @@ package com.byteman.kino.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -81,11 +82,18 @@ fun TvPosterCard(
                     error = ColorPainter(PosterPlaceholder),
                 )
 
-                if (item.voteAverage > 0) {
-                    Badge(
-                        text = "★ ${"%.1f".format(item.voteAverage)}",
-                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-                    )
+                // 右上角：评分 + 收藏角标纵向排列
+                Column(
+                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (item.voteAverage > 0) {
+                        Badge(text = "★ ${"%.1f".format(item.voteAverage)}")
+                    }
+                    if (item.favorite) {
+                        Badge(text = "♥")
+                    }
                 }
                 if (item.mediaType == MediaType.TV_SHOW) {
                     Badge(

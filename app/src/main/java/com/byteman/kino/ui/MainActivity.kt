@@ -2,7 +2,6 @@ package com.byteman.kino.ui
 
 import android.os.Build
 import android.os.Bundle
-import android.util.Log
 import android.view.Window
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -60,7 +59,6 @@ class MainActivity : ComponentActivity() {
             val textSizeAlias by appViewModel.textSize.collectAsStateWithLifecycle()
             val textSize = ConfigLoader.CONF.ui.textSizes[textSizeAlias] ?: 1.0f
             val completeOnboarding by appViewModel.completeOnboarding.collectAsStateWithLifecycle(null)
-            Log.i("MainActivity", "xxx $completeOnboarding")
 
             if (themeMode != null && themePalette != null && completeOnboarding != null) {
                 val mode = ThemeMode.entries.getOrElse(themeMode!!) { ThemeMode.DARK }
@@ -159,10 +157,5 @@ fun Application(appViewModel: AppViewModel) {
         return
     }
 
-    val mediaReady by appViewModel.mediaReady.collectAsStateWithLifecycle()
-//    if (!mediaReady) {
-//        LoadingPage()
-//        return
-//    }
     CineWallNavHost(appViewModel)
 }

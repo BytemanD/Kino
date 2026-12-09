@@ -7,7 +7,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.byteman.kino.model.MediaItem
 import com.byteman.kino.model.MediaType
 import com.byteman.kino.model.PlaybackProgress
-import com.byteman.kino.scanner.TvShowMatcher
+import com.byteman.kino.utils.ProgressGroups
 import com.byteman.kino.utils.aggregateForDisplay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,24 +29,30 @@ class HomeViewModel(private val app: AppViewModel) : ViewModel() {
             app.configRepository.autoScrollDelay.default,
         )
 
-    private val allItems = rep.getAllMedia().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    private val movieItems =
-        rep.getMediaByType(MediaType.MOVIE).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-    private val showItems =
-        rep.getMediaByType(MediaType.TV_SHOW).stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    /** 原始条目（未聚合，一集一条）；与媒体库共用 AppViewModel 的同一份订阅 */
+    private val allItems: StateFlow<List<MediaItem>> = app.allMedia
 
     // 剧集按剧名聚合成单张卡片，每一集不再各占一个位置
     val all: StateFlow<List<MediaItem>> =
         allItems.map { it.aggregateForDisplay() }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    // 电影 / 剧集视图从聚合结果里过滤，不再各自订阅数据库
     val movies: StateFlow<List<MediaItem>> =
-        movieItems.map { it.aggregateForDisplay() }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        all.map { list -> list.filter { it.mediaType == MediaType.MOVIE } }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val shows: StateFlow<List<MediaItem>> =
-        showItems.map { it.aggregateForDisplay() }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+        all.map { list -> list.filter { it.mediaType == MediaType.TV_SHOW } }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** 卡片 -> 所含条目的分组，只在媒体库变化时重建 */
+    private val progressGroups: StateFlow<ProgressGroups> =
+        combine(allItems, all) { items, cards -> ProgressGroups(items, cards) }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, ProgressGroups(emptyList(), emptyList()))
 
     /** 展示卡片 id -> 播放进度；剧集进度取该剧所有子集的平均值 */
     val recentPlayback: StateFlow<Map<String, PlaybackProgress>> =
-        combine(allItems, all, rep.observePlaybackChanges()) { items, cards, _ ->
-            computeRecent(items, cards)
+        combine(progressGroups, rep.observePlaybackChanges()) { groups, _ ->
+            groups.compute(rep::loadPlaybackProgress)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyMap())
 
     val recentlyPlayed: StateFlow<List<MediaItem>> =
@@ -65,55 +71,6 @@ class HomeViewModel(private val app: AppViewModel) : ViewModel() {
     fun scan() = app.scan()
 
     fun refreshFolders() = app.refreshFolders()
-
-    private fun computeRecent(
-        items: List<MediaItem>,
-        cards: List<MediaItem>,
-    ): Map<String, PlaybackProgress> {
-        val progressByCard = mutableMapOf<String, PlaybackProgress>()
-
-        // 电影：卡片 id 就是媒体 id
-        cards.filter { it.mediaType == MediaType.MOVIE }.forEach { movie ->
-            val progress = rep.loadPlaybackProgress(movie.id)
-            if (progress.hasPlayed) progressByCard[movie.id] = progress
-        }
-
-        // 剧集：数据库里一集一条，卡片 id 来自真实首集，用首集的剧名做 key；
-        // 不能再用 showTitle(card.fileName)，它会对已去掉季集标记的剧名再截断一次。
-        val episodeTitleById =
-            items.filter { it.mediaType == MediaType.TV_SHOW }
-                .associate { it.id to TvShowMatcher.showTitle(it.fileName) }
-        val showCardByTitle =
-            cards.filter { it.mediaType == MediaType.TV_SHOW }
-                .mapNotNull { card ->
-                    val title = episodeTitleById[card.id] ?: return@mapNotNull null
-                    title to card
-                }
-                .toMap()
-        // 整部剧的进度按所有子集平均计算，而不是只用最后播放的那一集。
-        items.filter { it.mediaType == MediaType.TV_SHOW }
-            .groupBy { TvShowMatcher.showTitle(it.fileName) }
-            .forEach { (title, episodes) ->
-                val card = showCardByTitle[title] ?: return@forEach
-                val progresses = episodes.map { rep.loadPlaybackProgress(it.id) }
-                if (progresses.none { it.hasPlayed }) return@forEach
-                val totalFraction =
-                    progresses.sumOf { progress ->
-                        when {
-                            progress.completed -> 1.0
-                            progress.durationMs > 0L -> progress.fraction.toDouble()
-                            else -> 0.0
-                        }
-                    }.toFloat()
-                progressByCard[card.id] =
-                    PlaybackProgress(
-                        lastPlayedAt = progresses.maxOf { it.lastPlayedAt },
-                        completed = progresses.all { it.completed },
-                        aggregateFraction = (totalFraction / episodes.size).coerceIn(0f, 1f),
-                    )
-            }
-        return progressByCard
-    }
 
     companion object {
         fun factory(app: AppViewModel) =

@@ -69,7 +69,7 @@ class EchoHubPlaybackSource(
         )
     }
 
-    override suspend fun saveProgress(
+    override fun saveProgress(
         mediaId: String,
         positionMs: Long,
         durationMs: Long,

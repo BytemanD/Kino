@@ -34,6 +34,12 @@ interface MediaRepository {
     /** 移除单个媒体文件夹（同时释放已持久化的 URI 权限） */
     fun removeScanFolder(uri: String)
 
+    /** 批量设置收藏；剧集收藏按整部剧处理，传入该剧全部集的 id */
+    suspend fun setFavorite(
+        ids: List<String>,
+        favorite: Boolean,
+    )
+
     /** 读取播放进度、总时长、最后播放时间和是否看完 */
     fun loadPlaybackProgress(mediaId: String): PlaybackProgress
 

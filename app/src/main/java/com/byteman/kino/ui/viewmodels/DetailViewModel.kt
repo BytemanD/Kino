@@ -75,6 +75,19 @@ class DetailViewModel(
         viewModelScope.launch { rep.scrapeItem(item) }
     }
 
+    /** 收藏 / 取消收藏；剧集以整部剧为单位（对该剧全部集生效）。 */
+    fun toggleFavorite() {
+        val item = state.value.item ?: return
+        val favorite = !item.favorite
+        val ids =
+            if (item.mediaType == MediaType.TV_SHOW) {
+                state.value.episodes.map { it.id }
+            } else {
+                listOf(item.id)
+            }
+        viewModelScope.launch { rep.setFavorite(ids, favorite) }
+    }
+
     companion object {
         fun factory(
             rep: MediaRepository,

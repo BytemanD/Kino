@@ -50,6 +50,7 @@ fun VideoPlayer(
         // 默认的 Subtitles 使用系统字幕样式，背景是黑色；这里换成透明背景的 SubtitleView。
         subtitles = { SubtitleOverlay(viewModel.controller) },
         topControls = {
+            val currentMedia = viewModel.currentMedia.collectAsState().value
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -63,9 +64,9 @@ fun VideoPlayer(
                         size = TextSize.Large,
                         color = Color.White,
                     )
-                    if (viewModel.currentMedia.collectAsState().value?.fileName!!.isNotBlank()) {
+                    if (!currentMedia?.fileName.isNullOrBlank()) {
                         LabelText(
-                            viewModel.currentMedia.collectAsState().value?.fileName ?: "",
+                            currentMedia?.fileName.orEmpty(),
                             color = Color.White,
                         )
                     }

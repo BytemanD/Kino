@@ -23,7 +23,11 @@ interface PlaybackSource {
 
     suspend fun loadProgress(mediaId: String): PlaybackProgress
 
-    suspend fun saveProgress(
+    /**
+     * 同步写入播放进度。内部只是 SharedPreferences / Room 的内存写，
+     * 用同步接口是因为 onCleared 时 viewModelScope 已经取消，launch 不会执行。
+     */
+    fun saveProgress(
         mediaId: String,
         positionMs: Long,
         durationMs: Long,

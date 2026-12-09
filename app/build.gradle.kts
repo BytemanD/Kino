@@ -28,7 +28,6 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -104,7 +103,6 @@ dependencies {
     // AndroidX Core & Activity Compose
     implementation("androidx.activity:activity-compose:1.9.0")
     implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.fragment:fragment-ktx:1.8.2")
     implementation("androidx.core:core-splashscreen:1.0.1")
 
     // Compose for TV：tv-material 自带 tv-foundation，无需单独引入
@@ -133,6 +131,8 @@ dependencies {
 
     // ExoPlayer / media3
     implementation("androidx.media3:media3-exoplayer:1.12.0-rc01")
+    // 字幕解析（SubtitleParser / SimpleSubtitleDecoder）在 extractor 里，显式声明便于直接引用
+    implementation("androidx.media3:media3-extractor:1.12.0-rc01")
     // 在线源播放 m3u8（HLS）需要单独的扩展模块
     implementation("androidx.media3:media3-exoplayer-hls:1.12.0-rc01")
     implementation("androidx.media3:media3-datasource-okhttp:1.12.0-rc01")
@@ -164,38 +164,8 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
-    debugImplementation("androidx.compose.ui:ui-test-manifest:1.7.3")
-
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4:1.7.3")
 }
 ktlint {
     // 发现代码风格问题时，只警告，不中断构建
     ignoreFailures.set(true)
 }
-// tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile> {
-//    compilerOptions {
-//        freeCompilerArgs.add("-Xopt-in=kotlin.RequiresOptIn")
-//    }
-// }
-
-// 将本地 application.yml 复制到 assets，供 Hoplite 运行时读取
-// 若文件不存在，assets 中也不会有该文件，刮削功能将不可用但应用正常运行
-// tasks.register("copyCinewallConfig") {
-//    val src = rootProject.file("application.yml")
-//    val destDir = file("${projectDir}/src/main/resources")
-//    val dest = file("${destDir}/application-prod.yml")
-//    doLast {
-//        destDir.mkdirs()
-//        if (src.exists()) {
-//            src.copyTo(dest, overwrite = true)
-//            println("CineWall config copied to: ${dest.absolutePath}")
-//        } else {
-//            println("CineWall config not found at ${src.absolutePath}. Scraping will be disabled.")
-//        }
-//    }
-// }
-// tasks.named("preBuild") {
-//    dependsOn("copyCinewallConfig")
-// }
