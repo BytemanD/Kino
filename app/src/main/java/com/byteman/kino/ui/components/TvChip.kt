@@ -9,12 +9,18 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextStyle
@@ -84,16 +90,42 @@ fun TvChipRow(
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // 选中后列表可能立刻刷新，这里显式把焦点还给刚按下的 chip，
+    // 避免焦点回退到顶部菜单。
+    val requesters = remember { mutableMapOf<String, FocusRequester>() }
+    var pendingFocus by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(pendingFocus) {
+        val label = pendingFocus ?: return@LaunchedEffect
+        // 等一帧，确保 chip 已经带着新的选中态完成重组
+        withFrameNanos { }
+        requesters[label]?.requestFocus()
+        pendingFocus = null
+    }
+
     LazyRow(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        itemsIndexed(items) { index, label ->
+        // 用文案做 key：筛选选项更新时保留同一个 chip，遥控器焦点不会丢
+        itemsIndexed(items, key = { _, label -> label }) { index, label ->
+            val requester = remember { FocusRequester() }
+            DisposableEffect(label) {
+                requesters[label] = requester
+                onDispose { if (requesters[label] === requester) requesters.remove(label) }
+            }
             FilterChip(
                 selected = selectedIndex == index,
-                onClick = { onSelect(index) },
-                modifier = Modifier.tvTouchClick { onSelect(index) },
+                onClick = {
+                    pendingFocus = label
+                    onSelect(index)
+                },
+                modifier =
+                    Modifier.focusRequester(requester).tvTouchClick {
+                        pendingFocus = label
+                        onSelect(index)
+                    },
                 content = { Text(label) },
                 colors =
                     FilterChipDefaults.colors(

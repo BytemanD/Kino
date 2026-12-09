@@ -21,10 +21,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -309,8 +305,7 @@ private fun LibraryPane(
 }
 
 /**
- * 片库筛选条：默认只占一行，点开某个筛选组后在其下方展开可横滚的选项。
- * 这样年份这种长列表不会一直占用海报区高度。
+ * 片库筛选条：每个筛选组一行，所有条件直接展开，不再需要先点开。
  */
 @Composable
 private fun LibraryFilterBar(
@@ -323,39 +318,28 @@ private fun LibraryFilterBar(
         }
     if (groups.isEmpty()) return
 
-    var expandedKey by rememberSaveable { mutableStateOf<String?>(null) }
-    val expanded = groups.firstOrNull { it.key == expandedKey }
-
-    Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "筛选:",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.width(4.dp))
-            TvChipRow(
-                items = groups.map { group -> "${group.displayTitle()}: ${group.selectedName()}" },
-                selectedIndex = groups.indexOfFirst { it.key == expandedKey },
-                onSelect = { index ->
-                    val key = groups[index].key
-                    expandedKey = if (expandedKey == key) null else key
-                },
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        groups.forEach { group ->
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        if (expanded != null) {
-            Spacer(Modifier.height(4.dp))
-            TvChipRow(
-                items = expanded.options.map { it.name },
-                selectedIndex = expanded.options.indexOfFirst { it.value == expanded.selectedValue },
-                onSelect = { index ->
-                    onSelect(expanded.key, expanded.options[index].value)
-                    // 选完收起，把空间还给海报墙
-                    expandedKey = null
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "${group.displayTitle()}:",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(Modifier.width(4.dp))
+                TvChipRow(
+                    items = group.options.map { it.name },
+                    selectedIndex = group.options.indexOfFirst { it.value == group.selectedValue },
+                    onSelect = { index -> onSelect(group.key, group.options[index].value) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }
@@ -368,11 +352,6 @@ private fun EchoHubFilterGroup.displayTitle(): String =
         "sort" -> "排序"
         else -> title.ifBlank { key }
     }
-
-private fun EchoHubFilterGroup.selectedName(): String =
-    options.firstOrNull { it.value == selectedValue }?.name
-        ?: options.firstOrNull()?.name
-        .orEmpty()
 
 /** 片库筛选的展示顺序；服务端还会返回语言 / 子分类，这里按需求只展示四项。 */
 private val LIBRARY_FILTER_KEYS = listOf("Year", "Area", "Plot", "Sort")
