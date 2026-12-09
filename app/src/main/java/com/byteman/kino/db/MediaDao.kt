@@ -40,4 +40,11 @@ interface MediaDao {
         paths: List<String>,
         available: Boolean,
     )
+
+    /** 批量设置收藏；剧集收藏按整部剧处理，调用方传入该剧全部集的 id */
+    @Query("UPDATE media_items SET favorite = :favorite WHERE id IN (:ids)")
+    suspend fun setFavorite(
+        ids: List<String>,
+        favorite: Boolean,
+    )
 }

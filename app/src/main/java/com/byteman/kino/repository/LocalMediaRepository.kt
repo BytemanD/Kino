@@ -86,6 +86,14 @@ class LocalMediaRepository(private val context: Context) : MediaRepository {
 
     override fun loadScanFolders(): List<String> = (prefs.getStringSet(KEY_SCAN_FOLDERS, emptySet()) ?: emptySet()).toList()
 
+    override suspend fun setFavorite(
+        ids: List<String>,
+        favorite: Boolean,
+    ): Unit =
+        withContext(Dispatchers.IO) {
+            ids.chunked(500).forEach { chunk -> db.mediaDao().setFavorite(chunk, favorite) }
+        }
+
     override fun removeScanFolder(uri: String) {
         prefs.edit().apply {
             val current = loadScanFolders().toMutableSet()
@@ -196,7 +204,10 @@ class LocalMediaRepository(private val context: Context) : MediaRepository {
                 removedCount = missingPaths.size
                 if (missingPaths.isNotEmpty()) {
                     Log.d("CineWallScan", "mark unavailable: ${missingPaths.size} items")
-                    db.mediaDao().updateAvailability(missingPaths, false)
+                    // SQLite 的 IN 变量数有上限（Android ≤10 为 999），目录整体消失时可能超限，分批执行
+                    missingPaths.chunked(500).forEach { chunk ->
+                        db.mediaDao().updateAvailability(chunk, false)
+                    }
                 }
 
                 // 2. 本次扫描到但数据库中已存在且标记为不可用：恢复为可用，保留原有刮削数据
@@ -227,10 +238,14 @@ class LocalMediaRepository(private val context: Context) : MediaRepository {
             )
         }
 
-    /** 用本次扫描到的新文件信息更新条目，但沿用旧记录的刮削结果和首次扫描时间 */
+    /** 用本次扫描到的新文件信息更新条目，但沿用旧记录的主键、刮削结果和首次扫描时间 */
     private fun MediaItem.keepScrapedDataOf(old: MediaItem): MediaItem =
         copy(
+            // 沿用旧记录的主键：REPLACE 才能覆盖旧行而不是插出一条重复的可用记录，
+            // 且播放进度（按 mediaId 存在 SharedPreferences）继续有效
+            id = old.id,
             isAvailable = true,
+            favorite = old.favorite,
             scraped = old.scraped,
             title = old.title,
             overview = old.overview,

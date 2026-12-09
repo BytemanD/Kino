@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.byteman.kino.config.ConfigLoader
+import com.byteman.kino.model.MediaItem
 import com.byteman.kino.model.ScanResult
 import com.byteman.kino.repository.ConfigRepository
 import com.byteman.kino.repository.LocalMediaRepository
@@ -17,7 +18,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -43,9 +43,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val completeOnboarding: StateFlow<Boolean?> =
         configRepository.completeOnboarding.get().stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
-    /** 媒体库首次读取完成（用于 LoadingPage 门控） */
-    val mediaReady: StateFlow<Boolean> =
-        mediaRepository.getAllMedia().map { true }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    /**
+     * 全部可用媒体条目（未聚合，一集一条）。首页和媒体库共用这一份数据库订阅：
+     * 两个页面各自订阅会让每次入库都重复查询整张表。
+     */
+    val allMedia: StateFlow<List<MediaItem>> =
+        mediaRepository.getAllMedia().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     // —— 媒体库任务状态 ——
 

@@ -59,6 +59,8 @@ private fun buildShowCard(group: List<MediaItem>): MediaItem {
         seasonNumber = 0,
         episodeNumber = 0,
         episodeTitle = "",
+        // 收藏以整部剧为单位：任一集被收藏，整张卡片视为已收藏
+        favorite = group.any { it.favorite },
         subtitle = "共 ${group.size} 集",
     )
 }

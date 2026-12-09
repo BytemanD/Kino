@@ -3,7 +3,6 @@ package com.byteman.kino.ui.player
 import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
 import android.view.KeyEvent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -95,6 +94,7 @@ import kotlinx.coroutines.delay
 import java.util.Date
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.to
 
@@ -347,9 +347,7 @@ fun BottomControls(
 ) {
     LaunchedEffect(Unit) {
         withFrameNanos {
-            Log.i("BottomControls", "controls visible")
             viewModel.controlFocus.value.requestFocus()
-            Log.i("BottomControls", "controls requestFocus 已调用")
         }
     }
     Box(
@@ -834,7 +832,6 @@ fun SettingsMenu(
     LaunchedEffect(Unit) {
         withFrameNanos {
             viewModel.menuFocus.value.requestFocus()
-            Log.i("SettingsPanel", "rootFocus requestFocus")
         }
     }
     Box(
@@ -847,10 +844,8 @@ fun SettingsMenu(
                     returnDefault = false,
                 )
                 .pointerInput(Unit) {
-                    Log.i("PLAYER", "panel pointer")
                     detectTapGestures { offset ->
                         val panelEdgeX = size.width - 460.dp.toPx()
-                        Log.i("PLAYER", "panel pointer ${offset.x}, $panelEdgeX")
                         if (offset.x < panelEdgeX) onClose()
                     }
                 },
@@ -947,6 +942,25 @@ fun SettingsMenu(
                             { viewModel.toggleShowProgressInfo() },
                             padding = 8.dp,
                         )
+
+                        SectionTitle("媒体信息")
+                        val info = viewModel.mediaInfo.collectAsState().value
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            if (info == null || (info.video == null && info.audio == null)) {
+                                Text(
+                                    "等待媒体信息…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = Color.White.copy(alpha = 0.6f),
+                                )
+                            } else {
+                                info.video?.let {
+                                    BodyText("视频  $it", color = Color.White.copy(alpha = 0.85f), size = TextSize.Small)
+                                }
+                                info.audio?.let {
+                                    BodyText("音频  $it", color = Color.White.copy(alpha = 0.85f), size = TextSize.Small)
+                                }
+                            }
+                        }
                     }
                     2 -> {
                         SectionTitle("字幕轨道")
@@ -980,6 +994,18 @@ fun SettingsMenu(
                             subtitleBackground,
                             { viewModel.toggleSubtitleBackground() },
                             padding = 8.dp,
+                        )
+
+                        SectionTitle("字幕时间轴")
+                        val offsetMs = viewModel.subtitleOffsetMs.collectAsState().value
+                        StepperRow(
+                            when {
+                                offsetMs == 0L -> "无偏移"
+                                offsetMs > 0 -> "延后 ${abs(offsetMs) / 1000.0} 秒"
+                                else -> "提前 ${abs(offsetMs) / 1000.0} 秒"
+                            },
+                            { delta -> viewModel.adjustSubtitleOffset((delta * 500).roundToLong()) },
+                            step = 1f,
                         )
 
                         SectionTitle("外挂字幕")
@@ -1128,20 +1154,21 @@ private fun TrackOptionList(
 private fun StepperRow(
     label: String,
     onDelta: (Float) -> Unit,
+    step: Float = 0.05f,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        IconBtn(Icons.Default.Remove, { onDelta(-0.05f) })
+        IconBtn(Icons.Default.Remove, { onDelta(-step) })
         Text(
             label,
             style = MaterialTheme.typography.bodyMedium,
             color = Color.White,
             modifier = Modifier.weight(1f),
         )
-        IconBtn(Icons.Filled.Add, { onDelta(0.05f) })
+        IconBtn(Icons.Filled.Add, { onDelta(step) })
     }
 }
 

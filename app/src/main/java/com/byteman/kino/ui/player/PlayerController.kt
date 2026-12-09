@@ -2,6 +2,7 @@ package com.byteman.kino.ui.player
 
 import android.content.Context
 import android.graphics.Color
+import android.os.Looper
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -14,11 +15,15 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.text.SubtitleStyle
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.text.TextOutput
+import androidx.media3.exoplayer.text.TextRenderer
 import androidx.media3.ui.SubtitleView
 
 /** 一条可选轨道（字幕/音轨） */
@@ -35,9 +40,24 @@ data class TrackOption(
  * 供 PlayerViewModel 调用；生命周期由持有它的 ViewModel 管理。
  */
 @OptIn(UnstableApi::class)
-class PlayerController(context: Context) {
+class PlayerController(
+    context: Context,
+    /** 字幕时间轴偏移（微秒）；解析每条字幕时读取，正值延后、负值提前 */
+    private val subtitleOffsetUs: () -> Long = { 0L },
+) {
     private val renderersFactory =
-        DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+        object : DefaultRenderersFactory(context) {
+            // 字幕解码走带偏移的工厂：外挂字幕和容器内嵌字幕都在这里解析
+            override fun buildTextRenderers(
+                context: Context,
+                textOutput: TextOutput,
+                outputLooper: Looper,
+                extensionRendererMode: Int,
+                out: ArrayList<Renderer>,
+            ) {
+                out.add(TextRenderer(textOutput, outputLooper, OffsetSubtitleDecoderFactory(subtitleOffsetUs)))
+            }
+        }.setEnableDecoderFallback(true)
 
     val player: ExoPlayer = ExoPlayer.Builder(context, renderersFactory).build()
     private var subtitleView: SubtitleView? = null
@@ -47,6 +67,7 @@ class PlayerController(context: Context) {
     var onEnded: () -> Unit = {}
     var onError: (PlaybackException) -> Unit = {}
     var onBufferingChanged: (Boolean) -> Unit = {}
+    var onFormatsChanged: () -> Unit = {}
 
     // 字幕显示偏好：字号倍率 / 底部留白 / 是否半透明背景
     private var subtitleTextScale = 1.0f
@@ -62,10 +83,16 @@ class PlayerController(context: Context) {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 onBufferingChanged(playbackState == Player.STATE_BUFFERING)
                 if (playbackState == Player.STATE_ENDED) onEnded()
+                if (playbackState == Player.STATE_READY) onFormatsChanged()
+            }
+
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                onFormatsChanged()
             }
 
             override fun onTracksChanged(tracks: Tracks) {
                 if (!textTrackManuallySelected) autoSelectPreferredTextTrack(tracks)
+                onFormatsChanged()
             }
 
             override fun onCues(cueGroup: CueGroup) {
@@ -263,21 +290,6 @@ class PlayerController(context: Context) {
     private fun autoSelectPreferredTextTrack(tracks: Tracks) {
         if (autoSelectingTextTrack) return
         autoSelectingTextTrack = true
-//        Log.i("PlayerController", "tracks.groups: ${tracks.groups.size}")
-//        tracks.groups.forEach { group ->
-//            for (i in 0 until group.length) {
-//                // 可选：只处理播放器支持的轨道
-//                if (!group.isTrackSupported(i)) continue
-//
-//                val format = group.getTrackFormat(i)
-//                val language = format.language // 例如 "zh", "en"
-//                val label = format.label       // 例如 "中文 (简体)"
-//                Log.i("PlayerController", "found track: ${group.type} ${language} ${label}")
-//
-//                // 在这里收集轨道信息，用于展示给用户选择
-// //                allSubtitleTracks.add(group to i)
-//            }
-//        }
         try {
             var bestGroup: TrackGroup? = null
             var bestIndex = -1

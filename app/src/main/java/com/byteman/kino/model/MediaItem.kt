@@ -12,10 +12,15 @@ import java.util.UUID
 @Entity(tableName = "media_items")
 @TypeConverters(DateConverter::class, MediaTypeConverter::class)
 data class MediaItem(
-    @PrimaryKey
-    val id: String = UUID.randomUUID().toString(),
     /** 原始文件绝对路径 */
     val filePath: String = "",
+    /**
+     * 主键：由文件路径派生的稳定 UUID。
+     * 随机 UUID 会让「清空媒体后重扫」生成全新 id，SharedPreferences 里的播放进度全部失联；
+     * 路径不变则 id 不变，重扫 / 清空重扫 / 换设备恢复后进度仍然有效。
+     */
+    @PrimaryKey
+    val id: String = UUID.nameUUIDFromBytes(filePath.toByteArray()).toString(),
     /** 文件名（不带扩展名） */
     val fileName: String = "",
     /** 识别出的类型：电影 / 剧集 */
@@ -46,7 +51,7 @@ data class MediaItem(
     val cast: String = "",
     /** 类型 */
     val genres: String = "",
-    /** 时长（秒） */
+    /** 时长（毫秒）；扫描阶段多数文件拿不到，播放后由刮削结果或进度记录补充 */
     val durationMs: Long = 0,
     /** 文件大小（字节） */
     val fileSize: Long = 0,
@@ -60,6 +65,8 @@ data class MediaItem(
     val source: String = "local",
     /** 文件是否仍存在（扫描时未命中则标记为 false，页面不显示；下次扫描命中则恢复） */
     val isAvailable: Boolean = true,
+    /** 用户收藏标记；剧集以整部剧为单位，所有集共享同一状态 */
+    val favorite: Boolean = false,
 ) {
     companion object {
         val VIDEO_EXTENSIONS =
@@ -68,9 +75,6 @@ data class MediaItem(
                 "m4v", "3gp", "webm", "vob", "rmvb", "ogv",
             )
     }
-
-    /** 判断文件是否为视频 */
-    fun isVideo(): Boolean = VIDEO_EXTENSIONS.contains(fileName.substringAfterLast('.').lowercase())
 
     /** 便捷显示名称 */
     val displayTitle: String

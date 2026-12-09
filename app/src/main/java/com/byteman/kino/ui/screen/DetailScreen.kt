@@ -17,6 +17,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -90,6 +92,7 @@ fun DetailScreen(
                         item = data,
                         onPlay = { onPlay(data) },
                         onScrape = { viewModel.scrape() },
+                        onToggleFavorite = { viewModel.toggleFavorite() },
                         onBack = onNavigateBack,
                     )
 
@@ -151,6 +154,7 @@ private fun DetailHero(
     item: MediaItem,
     onPlay: () -> Unit,
     onScrape: () -> Unit,
+    onToggleFavorite: () -> Unit,
     onBack: () -> Unit,
 ) {
     val imageUrl = item.backdropPath.takeIf { it.isNotBlank() } ?: item.posterPath.takeIf { it.isNotBlank() }
@@ -247,6 +251,10 @@ private fun DetailHero(
                         bgColor = MaterialTheme.colorScheme.primary,
                     )
                     DefaultBtn(onScrape, label = "重新刮削")
+                    IconBtn(
+                        if (item.favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        onToggleFavorite,
+                    )
                 }
             }
         }
@@ -310,7 +318,7 @@ private fun formatSize(bytes: Long): String =
     }
 
 private fun formatDuration(ms: Long): String {
-    if (ms < 0) return "-"
+    if (ms <= 0) return "未知"
     val minutes = ms / 60000
     return "${minutes / 60} 小时 ${minutes % 60} 分"
 }
