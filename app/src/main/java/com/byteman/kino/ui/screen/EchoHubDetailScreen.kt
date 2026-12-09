@@ -26,9 +26,12 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
@@ -54,6 +57,7 @@ import com.byteman.kino.ui.theme.RatingGold
 import com.byteman.kino.ui.viewmodels.AppViewModel
 import com.byteman.kino.ui.viewmodels.EchoHubDetailState
 import com.byteman.kino.ui.viewmodels.EchoHubDetailViewModel
+import kotlinx.coroutines.delay
 
 /**
  * 在线影片详情：影片信息 + 播放源 / 剧集选择。
@@ -116,6 +120,13 @@ private fun DetailContent(
         }
     val sources = state.sources
     val episodes = state.episodes
+    // 进入详情页后把焦点放在播放按钮上，遥控器直接确认即可播放
+    val playFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        // 等首帧布局完成后再请求焦点，避免 FocusRequester 尚未挂载
+        delay(60)
+        runCatching { playFocus.requestFocus() }
+    }
 
     LazyVerticalGrid(
         modifier = Modifier.fillMaxSize(),
@@ -204,6 +215,7 @@ private fun DetailContent(
                     Spacer(Modifier.height(6.dp))
                     DefaultBtn(
                         onClick = { onPlay(movieId, state.sourceIndex, state.episodeIndex) },
+                        modifier = Modifier.focusRequester(playFocus),
                         label =
                             if (episodes.isEmpty()) {
                                 "播放"
@@ -261,7 +273,11 @@ private fun DetailContent(
                 EpisodeButton(
                     episode = episode,
                     current = index == state.episodeIndex,
-                    onClick = { onSelectEpisode(index) },
+                    onClick = {
+                        onSelectEpisode(index)
+                        // 点某一集直接起播，不需要再点一次“播放”
+                        onPlay(movieId, state.sourceIndex, index)
+                    },
                 )
             }
         }

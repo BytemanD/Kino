@@ -304,6 +304,8 @@ class PlayerViewModel(
     // —— 播放错误 ——
 
     fun retryPlayback() {
+        cancelAutoRetry()
+        autoRetryCount = 0
         _playbackError.value = null
         if (playbackSource.isOnline) {
             // 在线直链可能过期，重试时重新请求 play-info
@@ -328,6 +330,26 @@ class PlayerViewModel(
                 PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED -> "音频输出初始化失败"
                 else -> "播放失败（${error.errorCodeName}）"
             }
+        // 记录出错时的位置，自动 / 手动重试都从这里续播（快进时断流尤为常见）
+        controller.position.takeIf { it > 0L }?.let { pendingResumePositionMs = it }
+        if (playbackSource.isOnline && autoRetryCount < MAX_AUTO_RETRIES) {
+            autoRetryCount += 1
+            _playbackError.value =
+                PlaybackErrorInfo(
+                    message = "在线播放中断，正在自动重试（$autoRetryCount/$MAX_AUTO_RETRIES）…",
+                    canRetry = false,
+                )
+            cancelAutoRetry()
+            autoRetryJob =
+                viewModelScope.launch {
+                    delay(AUTO_RETRY_DELAY_MS)
+                    _playbackError.value = null
+                    // 直链 / AES 分片偶发连接重置，重新请求 play-info 再续播
+                    playbackSource.invalidate()
+                    loadMedia(mediaIdFlow.value)
+                }
+            return
+        }
         _playbackError.value =
             PlaybackErrorInfo(
                 message = if (playbackSource.isOnline) "在线播放失败：$reason" else reason,
@@ -380,6 +402,15 @@ class PlayerViewModel(
             SharingStarted.Eagerly,
             rep.playbackRememberSpeed.default,
         )
+
+    private var autoRetryJob: Job? = null
+    private var autoRetryCount = 0
+    private var pendingResumePositionMs: Long? = null
+
+    private fun cancelAutoRetry() {
+        autoRetryJob?.cancel()
+        autoRetryJob = null
+    }
 
     private var lastSavedPosition = 0L
 
@@ -706,6 +737,8 @@ class PlayerViewModel(
         object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 _isPlaying.value = isPlaying
+                // 真正播起来后重置自动重试次数，连续失败的上限只针对同一次中断
+                if (isPlaying) autoRetryCount = 0
             }
 
             override fun onPlayWhenReadyChanged(
@@ -1165,7 +1198,9 @@ class PlayerViewModel(
             _mediaTitle.value = media.displayTitle
             episodes.value = session.episodes
             _episodeOptions.value = buildEpisodeOptions(id)
-            startPlay(media)
+            val resumePositionMs = pendingResumePositionMs
+            pendingResumePositionMs = null
+            startPlay(media, resumePositionMs)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1249,6 +1284,9 @@ class PlayerViewModel(
         // 只依赖 mediaId：刮削或扫描带来的数据刷新不会触发重播。
         viewModelScope.launch {
             mediaIdFlow.collect { id ->
+                cancelAutoRetry()
+                autoRetryCount = 0
+                pendingResumePositionMs = null
                 // 换集后字幕偏移重新开始，重挂任务也作废
                 offsetRemountJob?.cancel()
                 _subtitleOffsetMs.value = 0L
@@ -1270,6 +1308,12 @@ class PlayerViewModel(
 
         /** 播放结束后等待自动续播的秒数 */
         private const val NEXT_EPISODE_COUNTDOWN_SECONDS = 5
+
+        /** 在线播放失败后自动重试的上限，超过后交给用户手动重试 */
+        private const val MAX_AUTO_RETRIES = 3
+
+        /** 每次自动重试前的等待时间 */
+        private const val AUTO_RETRY_DELAY_MS = 1_500L
     }
 }
 
