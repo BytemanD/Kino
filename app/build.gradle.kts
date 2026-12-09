@@ -15,8 +15,8 @@ plugins {
 
 // 应用名 / 版本号：用于 APK 文件名，例如 kino-1.0.3-4.apk
 val apkBaseName = "kino"
-val appVersionName = "1.0.5"
-val appVersionCode = 6
+val appVersionName = "1.0.6"
+val appVersionCode = 7
 
 android {
     namespace = "com.byteman.kino"

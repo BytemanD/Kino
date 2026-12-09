@@ -1,4 +1,4 @@
-@file:OptIn(UnstableApi::class)
+@file:androidx.annotation.OptIn(UnstableApi::class)
 
 package com.byteman.kino.ui.player
 
@@ -20,6 +20,7 @@ import java.util.function.Consumer
  * - 外挂字幕和容器内嵌字幕都由播放器的字幕解码器解析，把这个工厂接进解码器即可生效；
  * - 偏移量在每次解析时读取，所以改完偏移后让字幕重新解析一遍就能生效。
  */
+@UnstableApi
 class OffsetSubtitleParser(
     private val delegate: SubtitleParser,
     private val offsetUsProvider: () -> Long,
@@ -60,7 +61,9 @@ class OffsetSubtitleParser(
 }
 
 /** 产出的每个解析器都带同样的偏移；偏移量解析时才读取，工厂本身不需要重建。 */
-class OffsetSubtitleParserFactory(
+@UnstableApi
+class OffsetSubtitleParserFactory @androidx.annotation.OptIn(UnstableApi::class) constructor
+    (
     private val delegate: SubtitleParser.Factory,
     private val offsetUsProvider: () -> Long,
 ) : SubtitleParser.Factory {
@@ -75,7 +78,9 @@ class OffsetSubtitleParserFactory(
  * 替换 [SubtitleDecoderFactory.DEFAULT]：解析器支持的格式（srt/ass/vtt 等）走偏移解码器，
  * 其余（CEA-608/708 这类内嵌字幕）原样交给默认实现，行为不变。
  */
-class OffsetSubtitleDecoderFactory(
+@UnstableApi
+class OffsetSubtitleDecoderFactory @androidx.annotation.OptIn(UnstableApi::class) constructor
+    (
     private val offsetUsProvider: () -> Long,
     private val parserFactory: SubtitleParser.Factory = DefaultSubtitleParserFactory(),
 ) : SubtitleDecoderFactory {
@@ -92,7 +97,9 @@ class OffsetSubtitleDecoderFactory(
 }
 
 /** 与 media3 内置的字幕解码器等价，只是解析器换成了带偏移的版本。 */
-class OffsetSubtitleDecoder(
+@UnstableApi
+class OffsetSubtitleDecoder @androidx.annotation.OptIn(UnstableApi::class) constructor
+    (
     private val parser: SubtitleParser,
 ) : SimpleSubtitleDecoder("OffsetSubtitleDecoder") {
     override fun decode(
