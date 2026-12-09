@@ -3,6 +3,7 @@ package com.byteman.kino.echohub.data
 import com.byteman.kino.echohub.model.EchoHubCategory
 import com.byteman.kino.echohub.model.EchoHubDetail
 import com.byteman.kino.echohub.model.EchoHubEpisode
+import com.byteman.kino.echohub.model.EchoHubFilterGroup
 import com.byteman.kino.echohub.model.EchoHubFilterPage
 import com.byteman.kino.echohub.model.EchoHubFilterTag
 import com.byteman.kino.echohub.model.EchoHubHome
@@ -104,9 +105,36 @@ internal object EchoHubParser {
         val root = data.asJsonObject() ?: return EchoHubFilterPage()
         val page = root.obj("page")
         val search = root.obj("search")
-        val sorts =
-            search?.arr("sortList")?.strings().orEmpty().map { value ->
-                EchoHubFilterTag(name = sortLabel(value), value = value)
+        val tags = search?.obj("tags")
+        val titles = search?.obj("titles")
+        val params = root.obj("params")
+        // sortList 决定筛选组的顺序，tags 里是每组的选项
+        val order = search?.arr("sortList")?.strings().orEmpty()
+        val filters =
+            order.mapNotNull { key ->
+                val rawTags = tags?.arr(key) ?: return@mapNotNull null
+                val options =
+                    rawTags.objects().mapNotNull { raw ->
+                        val value = raw.str("Value")
+                        val name = raw.str("Name")
+                        if (value.isBlank() && name.isBlank()) return@mapNotNull null
+                        EchoHubFilterTag(
+                            name = name.ifBlank { value },
+                            value = value,
+                        )
+                    }
+                if (options.isEmpty()) return@mapNotNull null
+                val selected =
+                    params?.str(key).orEmpty().ifBlank {
+                        // 排序没有「全部」选项，默认取第一项（最近更新）
+                        if (key.equals("Sort", ignoreCase = true)) options.first().value else ""
+                    }
+                EchoHubFilterGroup(
+                    key = key,
+                    title = titles?.str(key).orEmpty().ifBlank { key },
+                    options = options,
+                    selectedValue = selected,
+                )
             }
         return EchoHubFilterPage(
             title = root.obj("title")?.str("name").orEmpty(),
@@ -114,7 +142,7 @@ internal object EchoHubParser {
             page = page?.int("current")?.takeIf { it > 0 } ?: 1,
             pageCount = page?.int("pageCount")?.takeIf { it > 0 } ?: 1,
             total = page?.int("total") ?: 0,
-            sortOptions = sorts,
+            filters = filters,
         )
     }
 
@@ -225,15 +253,6 @@ internal object EchoHubParser {
             )
         }
     }
-
-    private fun sortLabel(value: String): String =
-        when (value.lowercase()) {
-            "update_stamp", "latest" -> "最近更新"
-            "score", "rating" -> "评分"
-            "year" -> "年份"
-            "hits" -> "热度"
-            else -> value
-        }
 
     private val htmlTag = Regex("<[^>]+>")
     private val whitespace = Regex("\\s+")

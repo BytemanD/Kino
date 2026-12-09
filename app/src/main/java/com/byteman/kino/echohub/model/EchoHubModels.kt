@@ -83,14 +83,22 @@ data class EchoHubFilterTag(
     val value: String = "",
 )
 
-/** 片库筛选页：只保留基础版需要的字段（列表、分页、排序）。 */
+/** 片库筛选分组：年份 / 地区 / 类型 / 排序；选项与当前值均由服务端返回。 */
+data class EchoHubFilterGroup(
+    val key: String = "",
+    val title: String = "",
+    val options: List<EchoHubFilterTag> = emptyList(),
+    val selectedValue: String = "",
+)
+
+/** 片库筛选页：列表、分页与筛选条件。 */
 data class EchoHubFilterPage(
     val title: String = "",
     val items: List<EchoHubMovie> = emptyList(),
     val page: Int = 1,
     val pageCount: Int = 1,
     val total: Int = 0,
-    val sortOptions: List<EchoHubFilterTag> = emptyList(),
+    val filters: List<EchoHubFilterGroup> = emptyList(),
 )
 
 data class EchoHubEpisode(

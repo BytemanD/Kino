@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -20,6 +21,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -28,6 +33,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.byteman.kino.echohub.model.EchoHubCategory
+import com.byteman.kino.echohub.model.EchoHubFilterGroup
 import com.byteman.kino.echohub.model.EchoHubHistoryEntry
 import com.byteman.kino.echohub.model.EchoHubHome
 import com.byteman.kino.echohub.model.EchoHubMovie
@@ -40,6 +46,7 @@ import com.byteman.kino.ui.components.HeroCarousel
 import com.byteman.kino.ui.components.MediaShelf
 import com.byteman.kino.ui.components.TextSize
 import com.byteman.kino.ui.components.TitleText
+import com.byteman.kino.ui.components.TvChipRow
 import com.byteman.kino.ui.components.TvPosterCard
 import com.byteman.kino.ui.viewmodels.AppViewModel
 import com.byteman.kino.ui.viewmodels.EchoHubViewModel
@@ -69,6 +76,7 @@ fun EchoHubScreen(
     val library by viewModel.library.collectAsStateWithLifecycle()
     val libraryLoading by viewModel.libraryLoading.collectAsStateWithLifecycle()
     val libraryError by viewModel.libraryError.collectAsStateWithLifecycle()
+    val filters by viewModel.filters.collectAsStateWithLifecycle()
     val page by viewModel.page.collectAsStateWithLifecycle()
     val pageCount by viewModel.pageCount.collectAsStateWithLifecycle()
     val history by viewModel.history.collectAsStateWithLifecycle()
@@ -107,7 +115,7 @@ fun EchoHubScreen(
 
             if (!enabled) {
                 EchoHubMessage(
-                    message = "在线功能未启用。\n请在配置中打开 echohub.enabled 后重新打包。",
+                    message = "在线功能未启用。\n请在「设置 → 在线」中开启后使用。",
                 )
                 return@Column
             }
@@ -135,10 +143,12 @@ fun EchoHubScreen(
                         items = library,
                         loading = libraryLoading,
                         error = libraryError,
+                        filters = filters,
                         page = page,
                         pageCount = pageCount,
                         progressByMovie = progressByMovie,
                         onSelectCategory = { viewModel.selectCategory(it) },
+                        onSelectFilter = { key, value -> viewModel.selectFilter(key, value) },
                         onOpenDetail = { movie -> onOpenDetail(movie.id) },
                         onRetry = { viewModel.refreshCurrent() },
                         onLoadMore = { viewModel.loadMore() },
@@ -232,10 +242,12 @@ private fun LibraryPane(
     items: List<EchoHubMovie>,
     loading: Boolean,
     error: String?,
+    filters: List<EchoHubFilterGroup>,
     page: Int,
     pageCount: Int,
     progressByMovie: Map<String, PlaybackProgress>,
     onSelectCategory: (EchoHubCategory) -> Unit,
+    onSelectFilter: (String, String) -> Unit,
     onOpenDetail: (EchoHubMovie) -> Unit,
     onRetry: () -> Unit,
     onLoadMore: () -> Unit,
@@ -249,8 +261,12 @@ private fun LibraryPane(
                 defaultSelected = selectedIndex,
                 label = "分类:",
             )
-            Spacer(Modifier.height(8.dp))
         }
+        if (filters.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            LibraryFilterBar(filters = filters, onSelect = onSelectFilter)
+        }
+        Spacer(Modifier.height(8.dp))
 
         when {
             items.isEmpty() && loading -> EchoHubMessage("正在加载片库…")
@@ -291,6 +307,75 @@ private fun LibraryPane(
         }
     }
 }
+
+/**
+ * 片库筛选条：默认只占一行，点开某个筛选组后在其下方展开可横滚的选项。
+ * 这样年份这种长列表不会一直占用海报区高度。
+ */
+@Composable
+private fun LibraryFilterBar(
+    filters: List<EchoHubFilterGroup>,
+    onSelect: (String, String) -> Unit,
+) {
+    val groups =
+        LIBRARY_FILTER_KEYS.mapNotNull { key ->
+            filters.firstOrNull { it.key.equals(key, ignoreCase = true) }
+        }
+    if (groups.isEmpty()) return
+
+    var expandedKey by rememberSaveable { mutableStateOf<String?>(null) }
+    val expanded = groups.firstOrNull { it.key == expandedKey }
+
+    Column(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "筛选:",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Spacer(Modifier.width(4.dp))
+            TvChipRow(
+                items = groups.map { group -> "${group.displayTitle()}: ${group.selectedName()}" },
+                selectedIndex = groups.indexOfFirst { it.key == expandedKey },
+                onSelect = { index ->
+                    val key = groups[index].key
+                    expandedKey = if (expandedKey == key) null else key
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        if (expanded != null) {
+            Spacer(Modifier.height(4.dp))
+            TvChipRow(
+                items = expanded.options.map { it.name },
+                selectedIndex = expanded.options.indexOfFirst { it.value == expanded.selectedValue },
+                onSelect = { index ->
+                    onSelect(expanded.key, expanded.options[index].value)
+                    // 选完收起，把空间还给海报墙
+                    expandedKey = null
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+private fun EchoHubFilterGroup.displayTitle(): String =
+    when (key.lowercase()) {
+        "year" -> "年份"
+        "area" -> "地区"
+        "plot" -> "类型"
+        "sort" -> "排序"
+        else -> title.ifBlank { key }
+    }
+
+private fun EchoHubFilterGroup.selectedName(): String =
+    options.firstOrNull { it.value == selectedValue }?.name
+        ?: options.firstOrNull()?.name
+        .orEmpty()
+
+/** 片库筛选的展示顺序；服务端还会返回语言 / 子分类，这里按需求只展示四项。 */
+private val LIBRARY_FILTER_KEYS = listOf("Year", "Area", "Plot", "Sort")
 
 @Composable
 private fun HistoryPane(

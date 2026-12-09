@@ -66,14 +66,21 @@ class EchoHubRepository(
         pid: Int,
         page: Int,
         pageSize: Int = PAGE_SIZE,
+        filters: Map<String, String> = emptyMap(),
     ): EchoHubFilterPage {
         val params =
             linkedMapOf(
                 "Pid" to pid.toString(),
                 "current" to page.toString(),
                 "pageSize" to pageSize.toString(),
-                "Sort" to "update_stamp",
             )
+        // 服务端筛选参数是小写：plot / area / year / sort...
+        filters.forEach { (key, value) ->
+            if (value.isNotBlank()) params[key.lowercase()] = value
+        }
+        if (params.keys.none { it.equals("sort", ignoreCase = true) }) {
+            params["sort"] = "update_stamp"
+        }
         return EchoHubParser.filter(client.get("/films/filter", params))
     }
 

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.byteman.kino.echohub.data.EchoHubHistoryStore
 import com.byteman.kino.echohub.data.EchoHubRepository
 import com.byteman.kino.echohub.model.EchoHubCategory
+import com.byteman.kino.echohub.model.EchoHubFilterGroup
 import com.byteman.kino.echohub.model.EchoHubHome
 import com.byteman.kino.echohub.model.EchoHubMovie
 import kotlinx.coroutines.CancellationException
@@ -69,6 +70,13 @@ class EchoHubViewModel(
     private val _library = MutableStateFlow<List<EchoHubMovie>>(emptyList())
     val library = _library.asStateFlow()
 
+    /** 服务端返回的筛选组（年份 / 地区 / 类型 / 排序） */
+    private val _filters = MutableStateFlow<List<EchoHubFilterGroup>>(emptyList())
+    val filters = _filters.asStateFlow()
+
+    /** 当前选中的筛选值，key 与服务端 sortList 一致（Year / Area / Plot / Sort） */
+    private val selectedFilters = MutableStateFlow<Map<String, String>>(emptyMap())
+
     private val _libraryLoading = MutableStateFlow(true)
     val libraryLoading = _libraryLoading.asStateFlow()
 
@@ -122,13 +130,36 @@ class EchoHubViewModel(
             ensureCategories()
             val target = _categories.value.firstOrNull { it.id == navId } ?: return@launch
             _tab.value = Tab.LIBRARY
+            resetCategoryFilters()
             loadLibraryPage(target, 1)
         }
     }
 
     fun selectCategory(category: EchoHubCategory) {
         if (_selectedCategoryId.value == category.id && _library.value.isNotEmpty()) return
+        if (_selectedCategoryId.value != category.id) resetCategoryFilters()
         loadLibraryPage(category, 1)
+    }
+
+    /** 选中片库筛选条件；空值表示「全部」。 */
+    fun selectFilter(key: String, value: String) {
+        val category = _categories.value.firstOrNull { it.id == _selectedCategoryId.value } ?: return
+        val next = selectedFilters.value.toMutableMap()
+        if (value.isBlank()) next.remove(key) else next[key] = value
+        selectedFilters.value = next
+        // 先更新界面上的选中态，请求失败时筛选条也不会显示成旧值
+        _filters.value =
+            _filters.value.map { group ->
+                if (group.key == key) group.copy(selectedValue = value) else group
+            }
+        loadLibraryPage(category, 1)
+    }
+
+    /** 切换分类时清空年份 / 地区 / 类型，只保留排序偏好。 */
+    private fun resetCategoryFilters() {
+        _filters.value = emptyList()
+        selectedFilters.value =
+            selectedFilters.value.filterKeys { it.equals("Sort", ignoreCase = true) }
     }
 
     fun loadMore() {
@@ -212,10 +243,23 @@ class EchoHubViewModel(
                 // 切分类 / 刷新时先清空旧内容，避免上一分类的列表停留在原来的滚动位置
                 if (!append) _library.value = emptyList()
                 try {
-                    val result = repository.filter(category.id, page)
+                    val result =
+                        repository.filter(
+                            pid = category.id,
+                            page = page,
+                            filters = selectedFilters.value,
+                        )
                     _library.value = if (append) _library.value + result.items else result.items
                     _page.value = result.page
                     _pageCount.value = result.pageCount
+                    _filters.value = result.filters
+                    // 以服务端回显为准，避免「全部」等空值一直留在请求里
+                    selectedFilters.value =
+                        result.filters
+                            .mapNotNull { group ->
+                                group.selectedValue.takeIf { it.isNotBlank() }?.let { group.key to it }
+                            }
+                            .toMap()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

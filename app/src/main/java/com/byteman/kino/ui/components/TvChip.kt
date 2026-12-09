@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -69,6 +71,38 @@ fun ChipGroup(
                     ),
             )
             Spacer(Modifier.width(1.dp))
+        }
+    }
+}
+
+/** 单行、可横向滚动的受控 chip 组：用于片库筛选条件。 */
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+fun TvChipRow(
+    items: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyRow(
+        modifier = modifier,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        itemsIndexed(items) { index, label ->
+            FilterChip(
+                selected = selectedIndex == index,
+                onClick = { onSelect(index) },
+                modifier = Modifier.tvTouchClick { onSelect(index) },
+                content = { Text(label) },
+                colors =
+                    FilterChipDefaults.colors(
+                        selectedContentColor = Color.White,
+                        selectedContainerColor = MaterialTheme.colorScheme.secondary,
+                        focusedSelectedContentColor = Color.White,
+                        focusedSelectedContainerColor = MaterialTheme.colorScheme.secondary,
+                    ),
+            )
         }
     }
 }
