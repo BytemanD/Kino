@@ -45,6 +45,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.tv.material3.Button
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.byteman.kino.playback.LocalPlaybackSource
+import com.byteman.kino.playback.PlaybackSource
 import com.byteman.kino.ui.components.TitleText
 import com.byteman.kino.ui.components.tvTouchClick
 import com.byteman.kino.ui.viewmodels.AppViewModel
@@ -63,6 +65,7 @@ fun PlayerScreen(
     mediaId: String,
     appViewModel: AppViewModel,
     modifier: Modifier = Modifier,
+    playbackSource: PlaybackSource? = null,
     onNavigateBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -75,7 +78,7 @@ fun PlayerScreen(
                 PlayerViewModelFactory(
                     context.applicationContext,
                     appViewModel.configRepository,
-                    appViewModel.mediaRepository,
+                    playbackSource ?: LocalPlaybackSource(appViewModel.mediaRepository),
                     mediaId,
                 ),
         )
@@ -180,11 +183,12 @@ fun PlayerScreen(
         return
     }
     val current by viewModel.currentMedia.collectAsState()
+    val loadError by viewModel.loadError.collectAsState()
     val media = current
     if (media == null) {
         Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
             TitleText(
-                "media not found: $mediaId",
+                loadError ?: "media not found: $mediaId",
                 color = Color.White,
                 modifier = Modifier.padding(24.dp),
             )

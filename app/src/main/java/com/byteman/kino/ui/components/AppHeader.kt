@@ -9,10 +9,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,12 +42,23 @@ object Routes {
     const val LIBRARY = "library/{kind}"
     const val DETAIL = "detail/{mediaId}"
     const val PLAYER = "player/{mediaId}"
+    const val ECHOHUB = "echohub"
+    const val ECHOHUB_DETAIL = "echohub/detail/{movieId}"
+    const val ECHOHUB_PLAYER = "echohub/player/{movieId}/{sourceIndex}/{episodeIndex}"
 
     fun library(kind: String) = "library/$kind"
 
     fun detail(mediaId: String) = "detail/$mediaId"
 
     fun player(mediaId: String) = "player/$mediaId"
+
+    fun echoHubDetail(movieId: String) = "echohub/detail/$movieId"
+
+    fun echoHubPlayer(
+        movieId: String,
+        sourceIndex: Int,
+        episodeIndex: Int,
+    ) = "echohub/player/$movieId/$sourceIndex/$episodeIndex"
 }
 
 // 1. 定义菜单数据模型
@@ -64,6 +78,7 @@ val menuItems =
             selectedIcon = Icons.Filled.VideoLibrary,
             label = "媒体库",
         ),
+        TopMenuItem(Routes.ECHOHUB, Icons.Outlined.Tv, selectedIcon = Icons.Filled.LiveTv, label = "在线"),
         TopMenuItem(Routes.SETTINGS, Icons.Outlined.Settings, selectedIcon = Icons.Filled.Settings),
     )
 
@@ -76,7 +91,9 @@ fun TvTopNavigationBar(navController: NavController) {
     val primary = MaterialTheme.colorScheme.primary
     val secondary = MaterialTheme.colorScheme.secondary
 
-    if (currentBackStackEntry?.destination?.route == Routes.PLAYER) {
+    if (currentBackStackEntry?.destination?.route == Routes.PLAYER ||
+        currentBackStackEntry?.destination?.route == Routes.ECHOHUB_PLAYER
+    ) {
         return
     }
     // 使用 Surface 包裹 TopAppBar，设置背景色

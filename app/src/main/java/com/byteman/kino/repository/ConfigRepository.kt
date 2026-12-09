@@ -94,6 +94,23 @@ class ConfigRepository(context: Context) {
             false,
         )
 
+    // EchoHub 在线源：默认值来自 application.yml，可用 DataStore 覆盖（有值优先）
+    val echohubEnabled =
+        context.settingsDataStore.boolPrefsOption(
+            "echohub_enabled",
+            ConfigLoader.CONF.echohub.enabled,
+        )
+    val echohubOrigin =
+        context.settingsDataStore.stringPrefsOption(
+            "echohub_origin",
+            ConfigLoader.CONF.echohub.origin,
+        )
+    val echohubProvideKey =
+        context.settingsDataStore.stringPrefsOption(
+            "echohub_provideKey",
+            ConfigLoader.CONF.echohub.provideKey.orEmpty(),
+        )
+
     val seekStep =
         context.settingsDataStore.intPrefsOption(
             "seekStep",

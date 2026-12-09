@@ -17,10 +17,8 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import com.byteman.kino.config.ConfigLoader
 import com.byteman.kino.model.MediaItem
-import com.byteman.kino.model.MediaType
+import com.byteman.kino.playback.PlaybackSource
 import com.byteman.kino.repository.ConfigRepository
-import com.byteman.kino.repository.MediaRepository
-import com.byteman.kino.scanner.TvShowMatcher
 import com.byteman.kino.ui.player.AdjustmentInfo
 import com.byteman.kino.ui.player.AdjustmentKind
 import com.byteman.kino.ui.player.EpisodeOption
@@ -28,6 +26,7 @@ import com.byteman.kino.ui.player.PlayerController
 import com.byteman.kino.ui.player.TrackOption
 import com.byteman.kino.ui.player.formatTime
 import com.byteman.kino.utils.SubtitleFinder
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -96,7 +95,7 @@ data class NextEpisodePrompt(
 class PlayerViewModel(
     appContext: Context,
     private val rep: ConfigRepository,
-    private val mediaRepository: MediaRepository,
+    private val playbackSource: PlaybackSource,
     initialMediaId: String,
 ) : ViewModel() {
     private val appContext = appContext.applicationContext
@@ -204,6 +203,10 @@ class PlayerViewModel(
     private val _currentMedia = MutableStateFlow<MediaItem?>(null)
     val currentMedia = _currentMedia.asStateFlow()
 
+    /** 在线源加载播放信息失败时展示在这里；本地条目不存在同样走这个状态。 */
+    private val _loadError = MutableStateFlow<String?>(null)
+    val loadError = _loadError.asStateFlow()
+
     private val _episodeOptions = MutableStateFlow<List<EpisodeOption>>(emptyList())
     val episodeOptions = _episodeOptions.asStateFlow()
 
@@ -294,25 +297,32 @@ class PlayerViewModel(
 
     fun retryPlayback() {
         _playbackError.value = null
-        controller.retry()
+        if (playbackSource.isOnline) {
+            // 在线直链可能过期，重试时重新请求 play-info
+            playbackSource.invalidate()
+            retryLoad()
+        } else {
+            controller.retry()
+        }
     }
 
     private fun onPlayerError(error: PlaybackException) {
         _isBuffering.value = false
+        val reason =
+            when (error.errorCode) {
+                PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "文件不存在或已被移动"
+                PlaybackException.ERROR_CODE_IO_NO_PERMISSION -> "没有读取该文件的权限"
+                PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+                PlaybackException.ERROR_CODE_DECODING_FAILED,
+                PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                -> "无法解码该视频/音频格式"
+                PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED -> "音频输出初始化失败"
+                else -> "播放失败（${error.errorCodeName}）"
+            }
         _playbackError.value =
             PlaybackErrorInfo(
-                message =
-                    when (error.errorCode) {
-                        PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "文件不存在或已被移动"
-                        PlaybackException.ERROR_CODE_IO_NO_PERMISSION -> "没有读取该文件的权限"
-                        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
-                        PlaybackException.ERROR_CODE_DECODING_FAILED,
-                        PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-                        PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-                        -> "无法解码该视频/音频格式"
-                        PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED -> "音频输出初始化失败"
-                        else -> "播放失败（${error.errorCodeName}）"
-                    },
+                message = if (playbackSource.isOnline) "在线播放失败：$reason" else reason,
             )
     }
 
@@ -372,7 +382,7 @@ class PlayerViewModel(
         val id = currentMedia.value?.id ?: return
         if (positionMs <= 0L && durationMs <= 0L) return
         viewModelScope.launch {
-            mediaRepository.savePlaybackProgress(id, positionMs, durationMs)
+            playbackSource.saveProgress(id, positionMs, durationMs)
         }
     }
 
@@ -1011,17 +1021,43 @@ class PlayerViewModel(
 
     // —— 播放准备 ——
 
-    private suspend fun rebuildEpisodes() {
-        val current = _currentMedia.value
-        if (current == null || current.mediaType != MediaType.TV_SHOW) {
+    private var loadJob: Job? = null
+
+    /** 在线地址失效 / 加载失败后重新初始化当前条目。 */
+    fun retryLoad() {
+        loadJob?.cancel()
+        loadJob = viewModelScope.launch { loadMedia(mediaIdFlow.value) }
+    }
+
+    private suspend fun loadMedia(id: String) {
+        cancelNextEpisodeCountdown()
+        clearManualSubtitle()
+        _loadError.value = null
+        try {
+            val session = playbackSource.load(id)
+            _loaded.value = true
+            if (session == null) {
+                _currentMedia.value = null
+                episodes.value = emptyList()
+                _episodeOptions.value = emptyList()
+                _loadError.value = "未找到该媒体"
+                return
+            }
+            val media = session.media
+            _currentMedia.value = media
+            _mediaTitle.value = media.displayTitle
+            episodes.value = session.episodes
+            _episodeOptions.value = buildEpisodeOptions(id)
+            startPlay(media)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _loaded.value = true
+            _currentMedia.value = null
             episodes.value = emptyList()
-            return
+            _episodeOptions.value = emptyList()
+            _loadError.value = e.message?.takeIf { it.isNotBlank() } ?: "加载播放信息失败"
         }
-        val showTitle = TvShowMatcher.showTitle(current.fileName)
-        episodes.value =
-            mediaRepository.getAllMediaOnce()
-                .filter { it.mediaType == MediaType.TV_SHOW && TvShowMatcher.showTitle(it.fileName) == showTitle }
-                .sortedWith(compareBy<MediaItem> { it.seasonNumber }.thenBy { it.episodeNumber })
     }
 
     private suspend fun startPlay(
@@ -1032,7 +1068,7 @@ class PlayerViewModel(
         val builder = ExoMediaItem.Builder().setUri(media.filePath)
         // 自动挂载与视频同名的同目录外挂字幕（设置可关）
         val subtitles = mutableListOf<ExoMediaItem.SubtitleConfiguration>()
-        if (autoSubtitle.value) {
+        if (autoSubtitle.value && !playbackSource.isOnline) {
             SubtitleFinder.find(appContext, media.filePath, media.fileName)?.let { subtitle ->
                 subtitles +=
                     ExoMediaItem.SubtitleConfiguration.Builder(subtitle.uri)
@@ -1054,7 +1090,7 @@ class PlayerViewModel(
         }
         if (subtitles.isNotEmpty()) builder.setSubtitleConfigurations(subtitles)
 
-        val progress = mediaRepository.loadPlaybackProgress(media.id)
+        val progress = playbackSource.loadProgress(media.id)
         val initialPositionMs =
             startPositionMs ?: if (progress.completed) 0L else progress.positionMs
         loadPlaybackPrefs()
@@ -1085,21 +1121,11 @@ class PlayerViewModel(
         viewModelScope.launch {
             playbackRememberSpeed.collect { controller.rememberSpeed = it }
         }
-        // 当前集变化（首次进入 / 手动换集 / 自动连播）→ 拉取条目并开始播放。
+        // 当前集变化（首次进入 / 手动换集 / 自动连播）→ 经由 PlaybackSource 加载。
         // 只依赖 mediaId：刮削或扫描带来的数据刷新不会触发重播。
         viewModelScope.launch {
             mediaIdFlow.collect { id ->
-                cancelNextEpisodeCountdown()
-                clearManualSubtitle()
-                val media = mediaRepository.getItemById(id)
-                _currentMedia.value = media
-                _loaded.value = true
-                if (media != null) {
-                    _mediaTitle.value = media.displayTitle
-                    rebuildEpisodes()
-                    _episodeOptions.value = buildEpisodeOptions(id)
-                    startPlay(media)
-                }
+                loadMedia(id)
             }
         }
         // 播放进度定时落盘（每 5 秒或换集/退出时）
@@ -1123,7 +1149,7 @@ class PlayerViewModel(
 class PlayerViewModelFactory(
     private val appContext: Context,
     private val configRepository: ConfigRepository,
-    private val mediaRepository: MediaRepository,
+    private val playbackSource: PlaybackSource,
     private val mediaId: String,
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
@@ -1132,7 +1158,7 @@ class PlayerViewModelFactory(
             return PlayerViewModel(
                 appContext,
                 configRepository,
-                mediaRepository,
+                playbackSource,
                 mediaId,
             ) as T
         }

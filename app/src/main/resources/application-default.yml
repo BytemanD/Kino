@@ -3,3 +3,9 @@ tmdb:
 
 douban:
   apiKey: null
+
+# EchoHub 在线源：地址随 APK 打包，换源需要重新打包
+echohub:
+  enabled: true
+  origin: https://eco.fe-spark.cn
+  provideKey: null

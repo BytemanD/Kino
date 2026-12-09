@@ -5,6 +5,8 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.byteman.kino.config.ConfigLoader
+import com.byteman.kino.echohub.data.EchoHubHistoryStore
+import com.byteman.kino.echohub.data.EchoHubRepository
 import com.byteman.kino.model.ScanResult
 import com.byteman.kino.repository.ConfigRepository
 import com.byteman.kino.repository.LocalMediaRepository
@@ -32,6 +34,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val appContext = application.applicationContext
     val mediaRepository: MediaRepository = LocalMediaRepository(application)
     val configRepository = ConfigRepository(application)
+    val echoHubRepository = EchoHubRepository(application, configRepository)
+    val echoHubHistory = EchoHubHistoryStore(application)
 
     // DataStore 首次读取前为 null，MainActivity 据此保持启动画面
     val themeMode: StateFlow<Int?> =

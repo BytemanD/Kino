@@ -10,6 +10,22 @@ data class KinoConfig(
     val library: LibraryConfig = LibraryConfig(),
     val player: PlayerConfig = PlayerConfig(),
     val douban: DoubanConfig = DoubanConfig(),
+    val echohub: EchoHubConfig = EchoHubConfig(),
+)
+
+/**
+ * EchoHub 在线源配置。
+ *
+ * 地址随 APK 打包，不需要在电视上输入；换源等于重新打包。
+ * 如需临时覆盖，可在 DataStore 里写入 `echohub_origin` / `echohub_provideKey`，
+ * 有值时优先于本配置。
+ */
+data class EchoHubConfig(
+    val enabled: Boolean = true,
+    /** 站点根地址，可带 `?key=xxx`，不要带 /api 后缀 */
+    val origin: String = "https://eco.fe-spark.cn",
+    /** 私有源密钥；公开源留空。也可以直接写在 origin 的 ?key= 里 */
+    val provideKey: String? = null,
 )
 
 /** TMDb 刮削源配置 */

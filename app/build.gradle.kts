@@ -133,6 +133,8 @@ dependencies {
 
     // ExoPlayer / media3
     implementation("androidx.media3:media3-exoplayer:1.12.0-rc01")
+    // 在线源播放 m3u8（HLS）需要单独的扩展模块
+    implementation("androidx.media3:media3-exoplayer-hls:1.12.0-rc01")
     implementation("androidx.media3:media3-datasource-okhttp:1.12.0-rc01")
     implementation("androidx.media3:media3-ui:1.12.0-rc01")
     implementation("androidx.media3:media3-ui-compose:1.12.0-rc01")
@@ -143,6 +145,9 @@ dependencies {
     // Coil image loading
     implementation("io.coil-kt:coil:$coilVersion")
     implementation("io.coil-kt:coil-compose:$coilVersion")
+
+    // EchoHub 在线源网络层（显式声明，避免只依赖 Coil / media3 的传递依赖）
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
     // Lifecycle
     implementation("androidx.lifecycle:lifecycle-runtime-compose:$lifecycleVersion")

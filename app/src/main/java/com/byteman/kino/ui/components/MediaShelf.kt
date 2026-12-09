@@ -40,12 +40,6 @@ fun MediaShelf(
         ) {
             HeadlineText(
                 title,
-                color = MaterialTheme.colorScheme.onSurface,
-                size = TextSize.Small,
-            )
-            HeadlineText(
-                title,
-//                color = MaterialTheme.colorScheme.onSurface,
                 size = TextSize.Small,
             )
             Spacer(Modifier.weight(1f))

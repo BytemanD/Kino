@@ -31,8 +31,11 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.byteman.kino.model.GlobalSnackBar
+import com.byteman.kino.playback.EchoHubPlaybackSource
 import com.byteman.kino.ui.player.PlayerScreen
 import com.byteman.kino.ui.screen.DetailScreen
+import com.byteman.kino.ui.screen.EchoHubDetailScreen
+import com.byteman.kino.ui.screen.EchoHubScreen
 import com.byteman.kino.ui.screen.HomeScreen
 import com.byteman.kino.ui.screen.LibraryScreen
 import com.byteman.kino.ui.screen.SettingsScreen
@@ -73,7 +76,7 @@ fun CineWallNavHost(appViewModel: AppViewModel) {
         topBar = { TvTopNavigationBar(navController = navController) },
         // 播放页要铺满整块屏幕，不能给系统栏留白；其它页面沿用默认安全区域
         contentWindowInsets =
-            if (currentRoute == Routes.PLAYER) {
+            if (currentRoute == Routes.PLAYER || currentRoute == Routes.ECHOHUB_PLAYER) {
                 WindowInsets(0, 0, 0, 0)
             } else {
                 ScaffoldDefaults.contentWindowInsets
@@ -157,6 +160,59 @@ fun CineWallNavHost(appViewModel: AppViewModel) {
                         onPlay = { item -> navController.navigate(Routes.player(item.id)) },
                         onNavigateBack = { navController.popBackStack() },
                     )
+                }
+                composable(Routes.ECHOHUB) {
+                    EchoHubScreen(
+                        appViewModel = appViewModel,
+                        onOpenDetail = { movieId -> navController.navigate(Routes.echoHubDetail(movieId)) },
+                        onPlay = { movieId, sourceIndex, episodeIndex ->
+                            navController.navigate(Routes.echoHubPlayer(movieId, sourceIndex, episodeIndex))
+                        },
+                    )
+                }
+                composable(
+                    route = Routes.ECHOHUB_DETAIL,
+                    arguments = listOf(navArgument("movieId") { type = NavType.StringType }),
+                ) { entry ->
+                    EchoHubDetailScreen(
+                        movieId = entry.arguments?.getString("movieId").orEmpty(),
+                        appViewModel = appViewModel,
+                        onPlay = { movieId, sourceIndex, episodeIndex ->
+                            navController.navigate(Routes.echoHubPlayer(movieId, sourceIndex, episodeIndex))
+                        },
+                        onNavigateBack = { navController.popBackStack() },
+                    )
+                }
+                composable(
+                    route = Routes.ECHOHUB_PLAYER,
+                    arguments =
+                        listOf(
+                            navArgument("movieId") { type = NavType.StringType },
+                            navArgument("sourceIndex") { type = NavType.IntType },
+                            navArgument("episodeIndex") { type = NavType.IntType },
+                        ),
+                ) { entry ->
+                    val movieId = entry.arguments?.getString("movieId").orEmpty()
+                    val sourceIndex = entry.arguments?.getInt("sourceIndex") ?: 0
+                    val episodeIndex = entry.arguments?.getInt("episodeIndex") ?: 0
+                    val source =
+                        remember(movieId, sourceIndex, episodeIndex) {
+                            EchoHubPlaybackSource(
+                                repository = appViewModel.echoHubRepository,
+                                historyStore = appViewModel.echoHubHistory,
+                                movieId = movieId,
+                                sourceIndex = sourceIndex,
+                                episodeIndex = episodeIndex,
+                            )
+                        }
+                    CineWallTheme(configViewModel, darkMode = true) {
+                        PlayerScreen(
+                            mediaId = source.initialMediaId,
+                            appViewModel = appViewModel,
+                            playbackSource = source,
+                            onNavigateBack = { navController.popBackStack() },
+                        )
+                    }
                 }
                 composable(
                     route = Routes.PLAYER,
