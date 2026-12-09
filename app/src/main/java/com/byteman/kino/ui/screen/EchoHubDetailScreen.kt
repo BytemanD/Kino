@@ -130,7 +130,7 @@ private fun DetailContent(
 
     LazyVerticalGrid(
         modifier = Modifier.fillMaxSize(),
-        columns = GridCells.Adaptive(minSize = 120.dp),
+        columns = GridCells.Adaptive(minSize = 80.dp),
         contentPadding = PaddingValues(start = 56.dp, end = 56.dp, top = 76.dp, bottom = 56.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
