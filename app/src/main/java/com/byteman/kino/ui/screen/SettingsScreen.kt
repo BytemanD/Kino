@@ -229,7 +229,7 @@ fun SettingsScreen(
             // —— 在线功能开关：关闭后顶部「在线」入口隐藏 ——
             SettingsCard(
                 title = "在线",
-                subtitle = "EchoHub 在线影视（默认开启）",
+                subtitle = "EcoHub 在线影视（默认开启）",
             ) {
                 SettingSwitchRow(
                     label = "启用在线功能",
