@@ -17,6 +17,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +56,7 @@ fun CineWallNavHost(appViewModel: AppViewModel) {
 
     // 配置 ViewModel 用 Activity 作用域：设置页里的重新刮削等长任务不会因离开页面而中断
     val configViewModel: ConfigViewModel = activityViewModel(factory = ConfigViewModel.factory(appViewModel))
+    val echohubEnabled by configViewModel.echohubEnabled.collectAsState()
 
     if (currentRoute == Routes.HOME) {
         BackHandler {
@@ -73,7 +75,7 @@ fun CineWallNavHost(appViewModel: AppViewModel) {
     // 主页面
     Scaffold(
         modifier = Modifier.fillMaxWidth(),
-        topBar = { TvTopNavigationBar(navController = navController) },
+        topBar = { TvTopNavigationBar(navController = navController, onlineEnabled = echohubEnabled) },
         // 播放页要铺满整块屏幕，不能给系统栏留白；其它页面沿用默认安全区域
         contentWindowInsets =
             if (currentRoute == Routes.PLAYER || currentRoute == Routes.ECHOHUB_PLAYER) {

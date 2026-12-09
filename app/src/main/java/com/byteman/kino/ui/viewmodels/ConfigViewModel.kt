@@ -73,6 +73,14 @@ class ConfigViewModel(
             rep.autoScrollDelay.default,
         )
 
+    // —— 在线功能 ——
+    val echohubEnabled =
+        rep.echohubEnabled.get().stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            rep.echohubEnabled.default,
+        )
+
     // —— 刮削配置 ——
     val tmdbLanguage =
         rep.tmdbLanguage.get().stateIn(
@@ -147,6 +155,10 @@ class ConfigViewModel(
 
     fun updateAutoScrollDelay(value: Int) {
         viewModelScope.launch { rep.autoScrollDelay.set(value) }
+    }
+
+    fun updateEchoHubEnabled(value: Boolean) {
+        viewModelScope.launch { rep.echohubEnabled.set(value) }
     }
 
     fun updateThemeMode(value: Int) {

@@ -84,7 +84,10 @@ val menuItems =
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun TvTopNavigationBar(navController: NavController) {
+fun TvTopNavigationBar(
+    navController: NavController,
+    onlineEnabled: Boolean = true,
+) {
     // 监听当前路由，用于高亮选中的菜单
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route
@@ -96,6 +99,8 @@ fun TvTopNavigationBar(navController: NavController) {
     ) {
         return
     }
+    val visibleMenuItems =
+        if (onlineEnabled) menuItems else menuItems.filterNot { it.route == Routes.ECHOHUB }
     // 使用 Surface 包裹 TopAppBar，设置背景色
     Surface(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -108,7 +113,7 @@ fun TvTopNavigationBar(navController: NavController) {
                 markColor = MaterialTheme.colorScheme.primary,
             )
             Spacer(Modifier.width(24.dp))
-            menuItems.forEach { item ->
+            visibleMenuItems.forEach { item ->
                 val isSelected = currentRoute == item.route
                 if (item.route == Routes.SETTINGS) {
                     Spacer(Modifier.weight(1f))

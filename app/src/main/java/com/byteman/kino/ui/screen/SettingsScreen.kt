@@ -88,6 +88,7 @@ fun SettingsScreen(
     val autoScanAfterStarted by viewModel.autoScanAfterStarted.collectAsState()
     val autoScrapAfterScan by viewModel.autoScrapAfterScan.collectAsState()
     val autoScrollDelay by viewModel.autoScrollDelay.collectAsState()
+    val echohubEnabled by viewModel.echohubEnabled.collectAsState()
     val tmdbLanguage by viewModel.tmdbLanguage.collectAsState()
     val playbackAutoNext by viewModel.playbackAutoNext.collectAsState()
     val playbackRememberSpeed by viewModel.playbackRememberSpeed.collectAsState()
@@ -223,6 +224,21 @@ fun SettingsScreen(
                         },
                     )
                 }
+            }
+
+            // —— 在线功能开关：关闭后顶部「在线」入口隐藏 ——
+            SettingsCard(
+                title = "在线",
+                subtitle = "EchoHub 在线影视（默认开启）",
+            ) {
+                SettingSwitchRow(
+                    label = "启用在线功能",
+                    subtitle = "关闭后隐藏顶部「在线」入口，不影响本地媒体库",
+                    checked = echohubEnabled,
+                    onCheckedChange = { checked ->
+                        viewModel.updateEchoHubEnabled(checked)
+                    },
+                )
             }
 
             // —— 播放偏好 ——
