@@ -194,7 +194,8 @@ private fun RecommendPane(
                 if (todayUpdates.isNotEmpty()) {
                     MediaShelf(
                         title = "今日更新",
-                        items = todayUpdates.map { it.toMediaItem(origin) },
+                        // 更新行更有用的是「第 x 集 / 第 x 期」而不是年份
+                        items = todayUpdates.map { it.toTodayUpdateItem(origin) },
                         onOpen = { item -> onOpenDetail(item.id) },
                         progressFor = { item -> progressByMovie[item.id] },
                     )
@@ -308,17 +309,38 @@ private fun HistoryPane(
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         items(history, key = { it.movieId }) { entry ->
-            val item: MediaItem = entry.toMediaItem()
+            val item: MediaItem =
+                entry.toMediaItem().copy(subtitle = entry.historyMetaText())
             TvPosterCard(
                 item = item,
                 width = 148.dp,
-                showMeta = false,
+                showMeta = true,
                 onClick = { onOpenDetail(entry.movieId) },
                 watchFraction = entry.fraction,
                 completed = entry.fraction >= 0.98f,
             )
         }
     }
+}
+
+/** 今日更新：卡片副标题用源站的更新备注（第 x 集 / 第 x 期），比年份更有信息量。 */
+private fun EchoHubMovie.toTodayUpdateItem(origin: String): MediaItem {
+    val item = toMediaItem(origin)
+    return item.copy(subtitle = remarks.ifBlank { item.subtitle })
+}
+
+/** 历史卡片副标题：「第 x 集 · 继续观看 / 已看完」。 */
+private fun EchoHubHistoryEntry.historyMetaText(): String {
+    val episode =
+        episodeLabel.ifBlank { remarks }
+            .takeIf { it.isNotBlank() && it != "正片" }
+    val state =
+        when {
+            fraction >= 0.98f -> "已看完"
+            positionMs > 0L -> "继续观看"
+            else -> "未开始"
+        }
+    return listOfNotNull(episode, state).joinToString(" · ")
 }
 
 @Composable
