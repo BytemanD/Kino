@@ -320,7 +320,7 @@ private fun LibraryFilterBar(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         groups.forEach { group ->
             Row(

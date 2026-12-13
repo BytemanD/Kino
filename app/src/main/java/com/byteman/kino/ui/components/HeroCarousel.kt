@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,7 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -161,9 +163,8 @@ private fun HeroPage(
     Card(
         { onPlay(item) },
         scale = CardDefaults.scale(focusedScale = 1.02f),
-        onLongClick = {
-            Log.i("HeroPage", "long Click: ${item.displayTitle}")
-        },
+        // 长按（遥控器按住确认键 / 手指长按）进入详情页；短按仍然直接播放
+        onLongClick = { onDetails(item) },
         modifier =
             Modifier.fillMaxSize()
                 .focusProperties {
@@ -173,7 +174,12 @@ private fun HeroPage(
                     if (isLast) {
                         right = FocusRequester.Cancel
                     }
-                }.tvTouchClick { onPlay(item) },
+                }.pointerInput(item.id) {
+                    detectTapGestures(
+                        onTap = { onPlay(item) },
+                        onLongPress = { onDetails(item) },
+                    )
+                },
         glow =
             CardDefaults.glow(
                 focusedGlow = Glow(elevationColor = Color.Gray, elevation = 8.dp),
