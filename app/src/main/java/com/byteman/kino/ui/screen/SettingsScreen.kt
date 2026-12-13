@@ -46,6 +46,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
+import com.byteman.kino.BuildConfig
 import com.byteman.kino.config.ConfigLoader
 import com.byteman.kino.model.TmdbLanguage
 import com.byteman.kino.ui.components.Alert
@@ -411,6 +412,11 @@ fun SettingsScreen(
                         label = "进入",
                     )
                 }
+                SettingsInfoRow(
+                    "应用版本",
+                    "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                )
+                SettingsInfoRow("版权信息", "© 2026 Kino. All rights reserved.")
             }
             if (status.isNotBlank()) {
                 Text(
@@ -459,6 +465,35 @@ fun SettingsScreen(
                 viewModel.addFolder(path)
                 showFolderPicker = false
             },
+        )
+    }
+}
+
+@Composable
+private fun SettingsInfoRow(
+    title: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Spacer(Modifier.weight(1f))
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

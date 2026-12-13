@@ -250,6 +250,7 @@ private fun PlaybackContent(
     val isBuffering by viewModel.isBuffering.collectAsState()
     val playbackError by viewModel.playbackError.collectAsState()
     val nextEpisodePrompt by viewModel.nextEpisodePrompt.collectAsState()
+    val controlHideSeconds by viewModel.controlHideSeconds.collectAsState()
 
     val subtitlePicker =
         rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -257,9 +258,9 @@ private fun PlaybackContent(
         }
 
     // 控制条无操作自动关闭；有交互时 tick 变化会重置计时
-    LaunchedEffect(showControl, controlInteractionTick, episodePickerVisible, showPanel) {
+    LaunchedEffect(showControl, controlInteractionTick, episodePickerVisible, showPanel, controlHideSeconds) {
         if (!showControl || episodePickerVisible || showPanel) return@LaunchedEffect
-        delay(4_000.milliseconds)
+        delay((controlHideSeconds * 1_000L).milliseconds)
         // 自动关闭时 closeJustNow=false，避免需要按两次方向键才能再打开
         viewModel.closeControl(closeJustNow = false)
     }

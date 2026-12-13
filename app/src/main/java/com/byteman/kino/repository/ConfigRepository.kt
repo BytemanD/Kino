@@ -82,6 +82,9 @@ class ConfigRepository(context: Context) {
             ConfigLoader.CONF.player.playbackShowProgressInfo,
         )
 
+    /** 底部控制条无操作自动隐藏的秒数（10/15/20）。 */
+    val playbackControlHideSeconds = context.settingsDataStore.intPrefsOption("playback_controlHideSeconds", 10)
+
     // 字幕显示偏好
     val subtitleTextScale = context.settingsDataStore.floatPrefsOption("subtitle_textScale", 1.0f)
     val subtitleBottomFraction = context.settingsDataStore.floatPrefsOption("subtitle_bottomFraction", 0.08f)

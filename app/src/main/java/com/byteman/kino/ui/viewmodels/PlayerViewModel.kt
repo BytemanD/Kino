@@ -796,6 +796,18 @@ class PlayerViewModel(
         viewModelScope.launch { rep.playbackShowProgressInfo.set(!showProgressInfo.value) }
     }
 
+    val controlHideSecondsOptions = listOf(10, 15, 20)
+    val controlHideSeconds =
+        rep.playbackControlHideSeconds.get().stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            rep.playbackControlHideSeconds.default,
+        )
+
+    fun setControlHideSeconds(seconds: Int) {
+        viewModelScope.launch { rep.playbackControlHideSeconds.set(seconds) }
+    }
+
     val seekSteps = ConfigLoader.CONF.player.seekSteps
     val seekStep =
         rep.seekStep.get().stateIn(

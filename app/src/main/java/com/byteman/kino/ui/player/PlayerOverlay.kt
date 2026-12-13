@@ -916,6 +916,18 @@ fun SettingsMenu(
                                 ),
                             column = 6,
                         ) { value -> viewModel.setSeekStep(viewModel.seekSteps[value]) }
+
+                        SectionTitle("控制条自动隐藏")
+                        ChoiceGrid(
+                            viewModel.controlHideSecondsOptions.map { "${it}s" to { } },
+                            selectedIndex =
+                                viewModel.controlHideSecondsOptions.indexOf(
+                                    viewModel.controlHideSeconds.collectAsState().value,
+                                ),
+                            column = 3,
+                        ) { index ->
+                            viewModel.setControlHideSeconds(viewModel.controlHideSecondsOptions[index])
+                        }
                     }
                     1 -> {
                         SectionTitle("画面比例")
